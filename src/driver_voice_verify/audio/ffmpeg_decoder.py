@@ -140,6 +140,10 @@ def _decode_with_pyav_source(
     collected = 0
     head_trim_samples = 0
 
+    def _check_capacity(samples: int) -> None:
+        if samples > max_samples - collected:
+            raise AudioValidationError(f"音频时长超过安全上限 {max_duration_seconds:.1f}s。")
+
     def _append(arr: np.ndarray) -> None:
         nonlocal collected, head_trim_samples
         if head_trim_samples > 0:
@@ -148,10 +152,19 @@ def _decode_with_pyav_source(
             head_trim_samples -= skip
         if len(arr) == 0:
             return
+        _check_capacity(len(arr))
         chunks.append(arr)
         collected += len(arr)
-        if collected > max_samples:
-            raise AudioValidationError(f"音频时长超过安全上限 {max_duration_seconds:.1f}s。")
+
+    def _append_silence(samples: int) -> None:
+        nonlocal head_trim_samples
+        skip = min(samples, head_trim_samples)
+        head_trim_samples -= skip
+        samples -= skip
+        if samples == 0:
+            return
+        _check_capacity(samples)
+        _append(np.zeros(samples, dtype=np.int16))
 
     def _trim_tail(samples: int) -> None:
         nonlocal collected
@@ -195,7 +208,7 @@ def _decode_with_pyav_source(
                         # 负偏移（AAC priming）裁掉对应采样。
                         offset_samples = round(frame_start_sec * sample_rate)
                         if offset_samples > _PTS_JITTER_SEC * sample_rate:
-                            _append(np.zeros(offset_samples, dtype=np.int16))
+                            _append_silence(offset_samples)
                         elif offset_samples < -_PTS_JITTER_SEC * sample_rate:
                             head_trim_samples = -offset_samples
                     elif prev_end_sec is not None:
@@ -205,7 +218,7 @@ def _decode_with_pyav_source(
                             # 保证间隙两侧音频不被重采样滤波器跨界混合。
                             for resampled in resampler.resample(None):
                                 _append(resampled.to_ndarray().reshape(-1).astype(np.int16))
-                            _append(np.zeros(round(gap_sec * sample_rate), dtype=np.int16))
+                            _append_silence(round(gap_sec * sample_rate))
                             resampler = _new_resampler()
                             logger.warning(
                                 "音频时间轴存在 %.3f s 间隙（丢包/断续），已插入等长静音。",
