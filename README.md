@@ -10,7 +10,7 @@
 
 ## 一、完整业务闭环：从乘客反馈到独立复核回执
 
-车内单麦录音同时包含导航语音、司机与乘客对话，即使检出与注册司机相似的声音也无法定位驾驶席，单段不匹配更可能只是乘客发言（参考行业多信号一致性核验实践：[东莞市应急管理局公开报告·驾驶员安全管理](https://dgsafety.dg.gov.cn/attachment/0/377/377626/4474628.pdf#page=6)）。因此，本原型将声纹明确定位为**争议行程线索分诊服务**，而不是自动封号器：
+车内单麦录音可能同时包含导航语音、司机与乘客对话。本原型没有驾驶席声源定位能力，无法仅靠单段录音归属确定驾驶席身份，因此将声纹定位为**争议行程线索分诊服务**，而不是自动封号器：
 
 ```mermaid
 flowchart LR
@@ -105,10 +105,18 @@ flowchart LR
 
 ### 1. 准备预训练 ONNX 权重与启动 Docker Compose
 
-```powershell
-python scripts/prepare_models.py --output-dir D:/workspace/driver-voice/models
+以下 PowerShell 命令均在仓库根目录执行，不依赖固定盘符或目录。批评测覆盖文件需要 Docker Compose v2.24+。当前 Compose 会将未设置的 FILTER_THRESHOLD 传成空字符串，而 Settings 不接受空值；启动服务或批评测前，使用对应训练摘要中的已核验配置。
 
-$env:VOICE_MODEL_DIR = "D:/workspace/driver-voice/models"
+```powershell
+python scripts/prepare_models.py --output-dir ./models
+
+$env:VOICE_MODEL_DIR = (Resolve-Path ./models).Path
+# 使用仓库已有且已核验的训练摘要设置播报过滤器配置，不自行填写估计值。
+$filterConfig = Get-Content ./checkpoints/train_summary.json -Raw | ConvertFrom-Json
+if ($null -eq $filterConfig.tiny_audio_cnn.val_tuned_filter_threshold) {
+    throw "缺少已核验的播报过滤器配置，请先提供对应训练摘要"
+}
+$env:FILTER_THRESHOLD = $filterConfig.tiny_audio_cnn.val_tuned_filter_threshold.ToString([Globalization.CultureInfo]::InvariantCulture)
 $env:API_AUTH_TOKEN = python -c "import secrets; print(secrets.token_hex(32))"
 $env:REVIEWER_API_TOKEN = python -c "import secrets; print(secrets.token_hex(32))"
 $env:REVIEWER_ID = "reviewer-local-1"
@@ -120,10 +128,10 @@ docker compose up -d --build --wait
 - **争议行程声纹线索 Web 复核台**：`http://127.0.0.1:8090/`
 - **OpenAPI / 就绪探针**：`http://127.0.0.1:8090/docs` · `/readyz`（默认加载校准阈值 `checkpoints/calibration_thresholds.json`）
 
-执行全链路容器接口验收（建单、双 Token 隔离 `403`、复用回执 `409`、补核/转交、全重叠 `insufficient_audio`、模板加密与注销）：
+先按下节完成公开语料构建、确认公开片段缓存与 data 目录中的评测文件已生成，再执行全链路容器接口验收（建单、双 Token 隔离 `403`、复用回执 `409`、补核/转交、全重叠 `insufficient_audio`、模板加密与注销）：
 
 ```powershell
-$env:VOICE_CLIP_DIR = "D:/workspace/driver-voice/public_audio_clips"
+$env:VOICE_CLIP_DIR = Join-Path $HOME ".cache/driver-voice-verify/public_audio_clips"
 python checks/docker_flow.py
 ```
 
@@ -131,6 +139,7 @@ python checks/docker_flow.py
 
 > 依赖说明：运行 `scripts/fetch_public_audio.py` 生成导航神经语音需安装可选依赖 `public-data`（`pip install -e ".[dev,public-data]"`）。  
 > 跨平台默认缓存根目录为 `~/.cache/driver-voice-verify/`（Linux/macOS 为 `$HOME/.cache/driver-voice-verify`，Windows 为 `%USERPROFILE%\.cache\driver-voice-verify`），亦可通过 `--raw-root` 与 `--clips-root` 自定义路径。
+> 音频缓存、生成的特征矩阵（如 `data/features.npy`）、额外下载的模型及真实录音均留在本地，不上传 Git；本地凭据和 `.env` 也不提交。
 
 ```powershell
 # 安装含公开语料抓取依赖的开发环境
@@ -153,19 +162,33 @@ python scripts/verify_public_sources.py `
 #   --clips-root "$HOME/.cache/driver-voice-verify/public_audio_clips" \
 #   --output-dir "reports/source-check-$(date -u +%Y%m%dT%H%M%SZ)"
 
-# 只读无网 Docker 批评测
-$env:VOICE_MODEL_DIR = "D:/workspace/driver-voice/models"
+# Docker 批评测：先完成上述公开语料构建；运行阶段离线，镜像构建可能联网
+$env:VOICE_MODEL_DIR = (Resolve-Path ./models).Path
+# 使用仓库已有且已核验的训练摘要设置播报过滤器配置，不自行填写估计值。
+$filterConfig = Get-Content ./checkpoints/train_summary.json -Raw | ConvertFrom-Json
+if ($null -eq $filterConfig.tiny_audio_cnn.val_tuned_filter_threshold) {
+    throw "缺少已核验的播报过滤器配置，请先提供对应训练摘要"
+}
+$env:FILTER_THRESHOLD = $filterConfig.tiny_audio_cnn.val_tuned_filter_threshold.ToString([Globalization.CultureInfo]::InvariantCulture)
 $env:VOICE_CLIP_DIR = Join-Path $HOME ".cache/driver-voice-verify/public_audio_clips"
-$env:EVAL_MODE = "calibrated"
+$env:THRESHOLD_MODE = "calibrated" # 显式选择本次评测模式，覆盖旧环境变量
+if (-not (Test-Path ./data/features.npy -PathType Leaf)) {
+    throw "请先完成公开语料构建，生成 data/features.npy"
+}
 $env:VOICE_EVAL_DIR = (New-Item -ItemType Directory -Path ("reports/run-" + (Get-Date -Format yyyyMMdd-HHmmss))).FullName
 docker compose -f docker-compose.yml -f docker-compose.eval.yml run --build --no-deps --rm -T voice-verify-api
 
+# ./data、模型和公开片段缓存以只读方式挂载；VOICE_EVAL_DIR 应为空且容器可写。
+# 本命令不会更新挂载的历史评测报告或模型文件。
+
 # 本机静态检查与全量测试
-$env:CAMPP_ONNX_PATH = "D:/workspace/driver-voice/models/campp.onnx"
-$env:SILERO_VAD_ONNX_PATH = "D:/workspace/driver-voice/models/silero_vad.onnx"
+$env:CAMPP_ONNX_PATH = (Resolve-Path ./models/campp.onnx).Path
+$env:SILERO_VAD_ONNX_PATH = (Resolve-Path ./models/silero_vad.onnx).Path
 ruff check --no-cache src tests scripts checks
 pytest -q -p no:cacheprovider
 ```
+
+仓库 CI 仅做 Python 语法编译及普通配置、模拟报告发布测试，不下载模型或音频，不代表完整模型集成与准确率验收。
 
 | 关注模块 | 源码入口 |
 | --- | --- |
@@ -173,3 +196,7 @@ pytest -q -p no:cacheprovider
 | 公开语料抓取、防泄漏分组与哈希复核 | [fetch_public_audio.py](scripts/fetch_public_audio.py) · [splitter.py](src/driver_voice_verify/data/splitter.py) · [verify_public_sources.py](scripts/verify_public_sources.py) |
 | 解码、重叠切窗、VAD 与双特征提取 | [ffmpeg_decoder.py](src/driver_voice_verify/audio/ffmpeg_decoder.py) · [intervals.py](src/driver_voice_verify/audio/intervals.py) · [vad.py](src/driver_voice_verify/adapters/vad.py) · [campp_features.py](src/driver_voice_verify/audio/campp_features.py) |
 | 播报过滤、校准标定与加密模板库 | [tiny_audio_cnn.py](src/driver_voice_verify/models/tiny_audio_cnn.py) · [calibrator.py](src/driver_voice_verify/verification/calibrator.py) · [template_store.py](src/driver_voice_verify/verification/template_store.py) |
+
+## 许可证
+
+本仓原创代码采用 MIT 许可证（见 LICENSE）。第三方模型、数据集及依赖仍遵循各自的许可证；本地真实 WAV、生成特征、额外模型文件和凭据不随仓库发布。
