@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>网约车争议行程声纹线索复核台</title>
+  <style>
+    :root {
+      --bg: #08121e; --panel: #0f1d2e; --panel-2: #0a1624; --border: #223b57;
+      --text: #e2e8f0; --muted: #8ea7c4; --teal: #2dd4bf;
+      --amber: #f59e0b; --green: #34d399; --danger: #f87171;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+      background: linear-gradient(135deg, #08121e 0%, #0f2236 100%);
+      color: var(--text); min-height: 100vh; padding: 22px;
+    }
+    .wrap { max-width: 1080px; margin: 0 auto; }
+    header {
+      display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
+      border-bottom: 1px solid var(--border); padding-bottom: 14px; margin-bottom: 18px;
+    }
+    .badge {
+      background: rgba(45,212,191,.13); border: 1px solid #1d6b63; color: #5eead4;
+      padding: 4px 12px; border-radius: 999px; font-size: 13px; font-weight: 600;
+    }
+    .notice {
+      background: rgba(245,158,11,.10); border: 1px solid #925610; color: #fde68a;
+      border-radius: 10px; padding: 10px 14px; margin-bottom: 16px; font-size: 13px;
+    }
+    .grid { display: grid; grid-template-columns: 0.9fr 1.25fr; gap: 16px; }
+    @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 12px; padding: 16px; margin-bottom: 16px;
+    }
+    .card h3 { margin: 0 0 10px 0; font-size: 16px; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    input, select, button {
+      background: #091323; color: var(--text); border: 1px solid #2a466b;
+      border-radius: 8px; padding: 8px 11px; font-size: 13px;
+    }
+    input[type="text"], input[type="password"] { flex: 1; min-width: 150px; }
+    button { background: #14b8a6; color: #041e1c; font-weight: 700; cursor: pointer; border: none; }
+    button.warn { background: var(--amber); color: #1f1303; }
+    button.ok { background: var(--green); color: #042016; }
+    button.danger { background: var(--danger); color: #2b0707; }
+    .meta { font-size: 12px; color: var(--muted); font-family: Consolas, monospace; }
+    .queue-item {
+      background: var(--panel-2); border: 1px solid #1d3552; border-radius: 8px;
+      padding: 10px 12px; margin-bottom: 8px; cursor: pointer;
+    }
+    .queue-item:hover { border-color: var(--teal); }
+    .log {
+      background: #08111f; border: 1px solid #1c314d; border-radius: 10px;
+      padding: 12px; min-height: 180px; max-height: 320px; overflow-y: auto;
+      white-space: pre-wrap; line-height: 1.55; font-size: 13px; margin-bottom: 10px;
+    }
+    .pill {
+      display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px;
+      font-weight: 700; background: #172a45; color: #7dd3fc; border: 1px solid #2b4e78;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h2 style="margin:0">网约车争议行程声纹线索复核台</h2>
+        <div class="meta" id="readyMeta">正在读取 /readyz ...</div>
+      </div>
+      <span class="badge">● 导航过滤 / 校准双阈值 / 不改写注册模板</span>
+    </header>
+
+    <div class="notice">
+      风控红线：声纹比对仅提供争议线索（<code>match_present</code> / <code>inconclusive</code> / <code>no_match_observed</code>），无法定位驾驶席，单段乘客不匹配绝不累计为违规；任何复核结案均不改写司机声纹模板或自动封号。
+    </div>
+
+    <div class="card">
+      <div class="row">
+        <input id="reviewerToken" type="password" placeholder="输入独立复核员凭据 REVIEWER_API_TOKEN（开发未设凭据可留空）" />
+        <button onclick="loadQueue()">加载待复核行程队列</button>
+        <span class="meta" id="queueStatus">未加载</span>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <h3>1. 待复核争议行程（pending / awaiting_recheck）</h3>
+        <div id="queueList" class="meta">暂无数据，请点击上方按钮加载。</div>
+      </div>
+
+      <div class="card">
+        <h3>2. 行程声纹线索与独立核验回执</h3>
+        <div class="log" id="caseDetail">点击左侧行程查看导航过滤统计、逐段时间窗与历史流转…</div>
+        <div class="row" style="margin-bottom:8px">
+          <input id="evidenceRef" type="text" placeholder="独立核验/补核凭据号（不可复用原投诉/录音编号）" />
+          <input id="referralRef" type="text" placeholder="上游安全受理单号（仅 refer 转交必填）" />
+        </div>
+        <div class="row">
+          <button class="warn" onclick="submitAction('request_recheck', 'recheck_request')">发起人脸/身份补核</button>
+          <button class="ok" onclick="submitAction('verify', 'identity_recheck')">登记核验通过 (verified)</button>
+          <button class="danger" onclick="submitAction('refer', 'offline_review')">转交上游安全团队 (referred)</button>
+        </div>
+      </div>
+    </div>
+  </div>
+<script>
+let currentCase = null;
+
+fetch("/readyz").then(r => r.json()).then(d => {
+  const th = d.thresholds ? `[${d.thresholds.reject}, ${d.thresholds.accept})` : "-";
+  document.getElementById("readyMeta").textContent =
+    `vad=${d.vad_mode} | campp=${d.campp_mode} | source=${d.thresholds_source} ${th} | filter>=${d.filter_threshold} | encrypted=${d.template_encryption_enabled}`;
+});
+
+function headers(extra = {}) {
+  const tok = document.getElementById("reviewerToken").value.trim();
+  return tok ? {"Authorization": "Bearer " + tok, ...extra} : {...extra};
+}
+
+async function loadQueue() {
+  const res = await fetch("/api/v1/trip-reviews", {headers: headers()});
+  const data = await res.json();
+  const list = document.getElementById("queueList");
+  if (!res.ok) {
+    document.getElementById("queueStatus").textContent = `HTTP ${res.status}: ${data.detail || data.message || "鉴权失败"}`;
+    return;
+  }
+  document.getElementById("queueStatus").textContent = `待办 ${data.length} 条`;
+  if (!data.length) { list.textContent = "当前没有待复核行程。"; return; }
+  list.innerHTML = data.map(item =>
+    `<div class="queue-item" onclick="loadCase('${item.trip_id}')">
+       <div><strong>${item.trip_id}</strong> · 司机 ${item.driver_id} <span class="pill">${item.state}</span></div>
+       <div class="meta">触发=${item.trigger} | 线索=${item.signal} | 建议=${item.recommended_action || "-"} | v${item.version}</div>
+     </div>`
+  ).join("");
+}
+
+function renderCase(c) {
+  currentCase = c;
+  const segs = (c.segments || []).map(s => `  [${s.start_sec.toFixed(2)}s - ${s.end_sec.toFixed(2)}s] -> ${s.decision}`);
+  const hist = (c.history || []).map(h => `  v${h.version} ${h.from_state} -> ${h.to_state} (${h.action}, ref=${h.evidence_ref}${h.referral_ref ? ", referral=" + h.referral_ref : ""}, by=${h.actor})`);
+  document.getElementById("caseDetail").textContent = [
+    `行程号: ${c.trip_id} | 司机: ${c.driver_id} | 状态: ${c.state} (v${c.version})`,
+    `触发来源: ${c.trigger} | 风险单: ${c.risk_ref} | 录音凭据: ${c.audio_ref || "无录音"}`,
+    `业务线索: ${c.signal} | 推荐动作: ${c.recommended_action || "-"}`,
+    `导航过滤段数: ${c.filtered_broadcast_count ?? "-"} | 自然人声比对段数: ${c.compared_segment_count ?? "-"} | 扣除重叠数: ${c.excluded_overlap_count ?? 0}`,
+    `编码器/阈值: ${c.encoder || "-"} / ${c.thresholds ? "[" + c.thresholds.join(", ") + ")" : "-"} | 模板版本: ${c.template_version ?? "-"}`,
+    `策略提示: ${c.policy_notice || "-"}`,
+    "--- 片段时间窗（不含原音与声纹向量） ---",
+    ...(segs.length ? segs : ["  无有效语音片段"]),
+    "--- 复核流转历史 ---",
+    ...(hist.length ? hist : ["  尚未提交复核动作"])
+  ].join("\n");
+}
+
+async function loadCase(tripId) {
+  const res = await fetch(`/api/v1/trip-reviews/${encodeURIComponent(tripId)}`, {headers: headers()});
+  const data = await res.json();
+  if (!res.ok) { document.getElementById("caseDetail").textContent = `HTTP ${res.status}: ${data.detail || data.message}`; return; }
+  renderCase(data);
+}
+
+async function submitAction(action, evidenceType) {
+  if (!currentCase) { document.getElementById("caseDetail").textContent = "请先从左侧选择一条待复核行程。"; return; }
+  const payload = {
+    version: currentCase.version,
+    action,
+    evidence_type: evidenceType,
+    evidence_ref: document.getElementById("evidenceRef").value.trim()
+  };
+  if (action === "refer") payload.referral_ref = document.getElementById("referralRef").value.trim();
+  const res = await fetch(`/api/v1/trip-reviews/${encodeURIComponent(currentCase.trip_id)}/actions`, {
+    method: "POST",
+    headers: headers({"Content-Type": "application/json"}),
+    body: JSON.stringify(payload)
+  });
+  const data = await res.json();
+  if (!res.ok) { document.getElementById("caseDetail").textContent = `[HTTP ${res.status}] ${data.message || data.detail || JSON.stringify(data)}`; return; }
+  renderCase(data);
+  loadQueue();
+}
+</script>
+</body>
+</html>

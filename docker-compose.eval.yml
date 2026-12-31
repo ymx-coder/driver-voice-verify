@@ -1,0 +1,22 @@
+# 仅供一次性批评测。与服务共用镜像和模型，隔离模板库，也不启动 HTTP 健康探针。
+services:
+  voice-verify-api:
+    ports: !reset []
+    healthcheck:
+      disable: true
+    network_mode: none
+    environment:
+      DATA_DIR: /dataset
+      AUDIO_ROOT: /clips
+      STORE_DB_PATH: /tmp/eval.sqlite3
+      THRESHOLD_MODE: ${EVAL_MODE:-fixed}
+      APP_ENV: development
+      API_AUTH_TOKEN: ""
+      REVIEWER_API_TOKEN: ""
+      TEMPLATE_ENCRYPTION_KEY: ""
+    volumes: !override
+      - "${VOICE_MODEL_DIR:?Set VOICE_MODEL_DIR}:/models:ro"
+      - "${VOICE_CLIP_DIR:?Set VOICE_CLIP_DIR}:/clips:ro"
+      - "./data:/dataset:ro"
+      - "${VOICE_EVAL_DIR:?Set an empty VOICE_EVAL_DIR}:/results"
+    command: ["python", "scripts/run_eval.py", "--require-pretrained", "--threads", "2", "--output-dir", "/results"]

@@ -28,6 +28,8 @@ class FileSegment(SegmentMetadata):
     start_sec: float = Field(default=0, ge=0, allow_inf_nan=False)
     end_sec: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     sha256: str = ""
+    # 同一底音经过独立混音后会产生不同的 WAV，单独保存源文件指纹。
+    source_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     snr_db: None = None
     seed: None = None
 

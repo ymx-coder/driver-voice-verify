@@ -1,0 +1,60 @@
+{
+  "checked_at_utc": "2026-12-31T08:15:25.309927+00:00",
+  "scope": "Local source files, byte-identical WAV replay. No claim about original recording sessions.",
+  "metadata_sha256": "ddd835de397c406ce2c6d8fcfdaac85dc7912d3ccab93af547e9b23b89e2b582",
+  "features_sha256": "9504759a078566124fe3570cb3123d653f0c846cc63e234e439308ea5eb8719c",
+  "source_hashes_tsv_sha256": "5df439971aae7d9dbc2eb035c9dd105f81d58d8d748647a71815723aed1e26bf",
+  "replay_integrity": {
+    "total_segments": 5973,
+    "split_counts": {
+      "train": 3473,
+      "val": 750,
+      "cal": 750,
+      "test": 1000
+    },
+    "speakers_per_split": {
+      "train": 77,
+      "val": 18,
+      "cal": 18,
+      "test": 21
+    },
+    "recordings_per_split": {
+      "train": 683,
+      "val": 152,
+      "cal": 165,
+      "test": 213
+    },
+    "speaker_leakage_pairs": 0,
+    "recording_leakage_pairs": 0,
+    "source_hashes_verified": 4049,
+    "source_cross_split_count": 0
+  },
+  "unique_source_files": {
+    "train": {
+      "natural_sources": 2240,
+      "navigation_sources": 123
+    },
+    "val": {
+      "natural_sources": 480,
+      "navigation_sources": 24
+    },
+    "cal": {
+      "natural_sources": 480,
+      "navigation_sources": 37
+    },
+    "test": {
+      "natural_sources": 614,
+      "navigation_sources": 51
+    }
+  },
+  "identical_clip_wavs": 5973,
+  "identical_benchmark_wavs": 100,
+  "identical_trip_wavs": 20,
+  "attributed_trip_events": 80,
+  "feature_rows_within_tolerance": 5973,
+  "feature_atol": 1e-05,
+  "feature_rtol": 0.001,
+  "identical_feature_rows": 2516,
+  "maximum_feature_difference": 0.001953125,
+  "enriched_metadata_sha256": "92f8b11485e1cbaa76850b94f2de57a2744d9708a6c409de6306e12f5d7b0763"
+}

@@ -19,19 +19,24 @@ def render_markdown_report(metrics: dict[str, Any]) -> str:
     test = metrics["test_speaker_verification"]
     latency = metrics["latency_benchmark_3s_cpu"]
     thresholds = trips["applied_thresholds"]
+    events = trips["counts"]
     cm = flt["confusion_matrix"]
-    is_public_audio = metrics.get("verification_mode") == "public_audio_onnx"
-    heading = (
-        "# 网约车司机声纹核验与导航播报过滤 · 公开真实语音评测"
-        if is_public_audio
-        else "# 网约车司机声纹核验与导航播报过滤 · 合成数据评测"
-    )
-    corpus_note = (
-        "自然对话来自公开 Apache-2.0 中文多说话人语料 AISHELL-1（120 名真实说话人），"
-        "导航播报来自 14 种按划分隔离的中文神经语音（edge-tts），两类语音叠加同分布 6–18 dB 车厢背景噪声。"
-        if is_public_audio
-        else "样本由声学参数合成。以下结果只反映本次模型和语料组合，不能推断真实车内身份核验效果。"
-    )
+    source = metrics.get("corpus", {})
+    heading = "# 网约车司机声纹核验与导航播报过滤"
+    if source.get("kind") == "aishell_tts":
+        corpus_note = (
+            f"清单标记的 AISHELL-1 朗读语音涉及 {source['speakers']} 名说话人，"
+            f"导航播报来自 {source['navigation_voices']} 种合成音色。司机、乘客为模拟角色，未用真实订单录音。"
+        )
+    elif source.get("kind") == "synthetic":
+        corpus_note = "样本由声学参数合成，结果仅反映此次模拟实验。"
+    else:
+        corpus_note = "评测采用导入的标注音频，语料来源请查阅本批次清单。"
+    if ds.get("source_hashes_verified"):
+        corpus_note += (
+            f" 清单含 {ds['source_hashes_verified']:,} 个不同源文件指纹，"
+            f"跨集重复 {ds['source_cross_split_count']} 个。"
+        )
     lines = [
         heading,
         "",
@@ -44,7 +49,7 @@ def render_markdown_report(metrics: dict[str, Any]) -> str:
         "",
         f"共 {ds['total_segments']:,} 个片段。按说话人和录音分组，"
         f"训练、验证、校准、测试各有 {' / '.join(str(ds['split_counts'][k]) for k in ('train', 'val', 'cal', 'test'))} 个片段。"
-        f"跨集重复说话人和录音数分别为 {ds['speaker_leakage_pairs']}、{ds['recording_leakage_pairs']}。",
+        f"跨集重复说话人和录音分组 ID 数分别为 {ds['speaker_leakage_pairs']}、{ds['recording_leakage_pairs']}。",
         "",
         f"TinyAudioCNN 含 {model['residual_blocks']} 个残差块和 {model['param_count']:,} 个参数，"
         f"FP32 权重 {model['fp32_checkpoint_mb']} MB。自然对话概率达到 {flt['threshold']} 时放行。",
@@ -57,8 +62,9 @@ def render_markdown_report(metrics: dict[str, Any]) -> str:
         "",
         "## 片段级声纹核验",
         "",
-        "从标注为自然对话的片段构造样本对。每位司机首次录音中最多 4 段语音用于注册，"
-        "整条注册录音退出探测池。乘客和其他司机计入异人对。单阈值 EER 取 ROC 上 FAR 与 FRR 的插值交点。",
+        "从标注的人声片段构造样本对。每位司机使用首个录音分组中最多4段语音注册，"
+        "整组退出探测池。模拟分组不代表真实采集场次。乘客和其他司机计入异人对。"
+        "单阈值EER取ROC上FAR与FRR的插值交点。",
         "",
         "| 数据集 | 同人对 | 异人对 | 其中乘客对 | EER |",
         "| --- | ---: | ---: | ---: | ---: |",
@@ -98,6 +104,22 @@ def render_markdown_report(metrics: dict[str, Any]) -> str:
         f"自然对话召回率 {_rate(trips['e2e_natural_speech_recall_pct'])}，"
         f"导航未放行率 {_rate(trips['e2e_nontarget_filter_rate_pct'])}。"
         f"其中 {trips['counts']['navigation_missed_by_vad']} 个导航事件未被 VAD 检出。",
+        "",
+        f"全部录音中有匹配片段的占 {_rate(trips['any_match_trip_rate_pct'])}。"
+        f"含目标司机发声的录音中，司机至少命中一次的占 {_rate(trips['driver_hit_trip_rate_pct'])}"
+        f"（{events['driver_hit_trips']}/{events['trips_with_driver']}）。"
+        f"乘客误匹配且司机未命中的录音有 {events['passenger_hit_without_driver_hit_trips']} 条。",
+        "",
+        f"{events.get('driver_events', 0)} 个司机事件中，匹配 {events.get('driver_accepted', 0)}，"
+        f"复核 {events.get('driver_review', 0)}，自动误拒 {events.get('driver_rejected', 0)}，"
+        f"被过滤 {events.get('driver_filtered', 0)}，未检出 {events.get('driver_missed', 0)}。"
+        f"在完成比对的 {events.get('driver_compared', 0)} 个司机事件中，"
+        f"自动误拒率为 {_rate(trips['driver_compared_false_reject_rate_pct'])}。",
+        "",
+        f"乘客误匹配 {events.get('passenger_accepts', 0)} 次，"
+        f"占全部 {events.get('passenger_events', 0)} 个乘客事件的 {_rate(trips['passenger_event_false_accept_rate_pct'])}，"
+        f"占完成比对的 {events.get('passenger_compared', 0)} 个乘客事件的 {_rate(trips['passenger_compared_false_accept_rate_pct'])}。"
+        "同一事件切成多段时依次优先统计匹配、复核、拒绝，未完成比对的另计。",
         "",
         "## 3 秒单条 WAV 耗时",
         "",

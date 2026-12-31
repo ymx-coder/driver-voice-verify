@@ -148,6 +148,8 @@ def verify_no_leakage(segments: list[SegmentMetadata]) -> dict[str, object]:
     rec_by_split: dict[str, set[str]] = {s: set() for s in splits}
     counts = Counter(seg.split for seg in segments)
 
+    sources: dict[str, str] = {}
+    source_rows = 0
     seen_ids: set[str] = set()
     roles: dict[str, str] = {}
     for seg in segments:
@@ -158,9 +160,16 @@ def verify_no_leakage(segments: list[SegmentMetadata]) -> dict[str, object]:
             raise ValueError(f"说话人 {seg.speaker_id} 的身份不一致。")
         if seg.is_natural_speech != int(seg.speaker_role != "nav_tts"):
             raise ValueError(f"片段 {seg.segment_id} 的播报标签与角色不符。")
+        source = getattr(seg, "source_sha256", None)
+        if source:
+            source_rows += 1
+            if sources.setdefault(source, seg.split) != seg.split:
+                raise ValueError(f"同一源录音跨集复用 {seg.segment_id}")
         spk_by_split[seg.split].add(seg.speaker_id)
         rec_by_split[seg.split].add(seg.recording_id)
 
+    if source_rows and source_rows != len(segments):
+        raise ValueError("仅部分片段有源录音指纹，无法核验全量隔离。")
     for i, s1 in enumerate(splits):
         for s2 in splits[i + 1 :]:
             spk_overlap = spk_by_split[s1] & spk_by_split[s2]
@@ -181,4 +190,6 @@ def verify_no_leakage(segments: list[SegmentMetadata]) -> dict[str, object]:
         "recordings_per_split": {s: len(rec_by_split[s]) for s in splits},
         "speaker_leakage_pairs": 0,
         "recording_leakage_pairs": 0,
+        "source_hashes_verified": len(sources) if sources else None,
+        "source_cross_split_count": 0 if sources else None,
     }

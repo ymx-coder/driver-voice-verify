@@ -6,6 +6,8 @@ services:
     environment:
       APP_ENV: ${APP_ENV:-development}
       API_AUTH_TOKEN: ${API_AUTH_TOKEN:-}
+      REVIEWER_API_TOKEN: ${REVIEWER_API_TOKEN:-}
+      REVIEWER_ID: ${REVIEWER_ID:-demo-reviewer}
       TEMPLATE_ENCRYPTION_KEY: ${TEMPLATE_ENCRYPTION_KEY:-}
       VAD_MODE: onnx
       SILERO_VAD_ONNX_PATH: /models/silero_vad.onnx

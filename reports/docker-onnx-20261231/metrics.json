@@ -1,0 +1,1913 @@
+{
+  "project": "driver-voice-verify",
+  "evaluated_at_utc": "2026-12-31T08:23:00.894580+00:00",
+  "corpus": {
+    "kind": "aishell_tts",
+    "speakers": 120,
+    "navigation_voices": 14
+  },
+  "input_sha256": {
+    "tiny_audio_cnn.pt": "fdd9fc1b80466d57b9085412a6e520631b7ed2391e5fa27b89d8202e46303aeb",
+    "train_summary.json": "f192f9e69d824a4445be02b62b497a3c7abc2d1494812f5477d5396354a510d0",
+    "sample_wavs_manifest.json": "9c8cd25153434bed79805f14d9b46e68623af189d7768fb398db5e2d3a6a61e5",
+    "dataset_summary.json": "e73fc1bc99beba353d908f228cdb7208c0dd2f711e6978fdb87157707303d579",
+    "segments.jsonl": "92f8b11485e1cbaa76850b94f2de57a2744d9708a6c409de6306e12f5d7b0763",
+    "features.npy": "9504759a078566124fe3570cb3123d653f0c846cc63e234e439308ea5eb8719c"
+  },
+  "trip_and_benchmark_enrollment": {
+    "AISHELL_S0764": [
+      "SEG-04974",
+      "SEG-04975",
+      "SEG-04976",
+      "SEG-04977"
+    ],
+    "AISHELL_S0765": [
+      "SEG-05012",
+      "SEG-05013",
+      "SEG-05014",
+      "SEG-05015"
+    ],
+    "AISHELL_S0766": [
+      "SEG-05050",
+      "SEG-05051",
+      "SEG-05052",
+      "SEG-05053"
+    ],
+    "AISHELL_S0767": [
+      "SEG-05088",
+      "SEG-05089",
+      "SEG-05090",
+      "SEG-05091"
+    ],
+    "AISHELL_S0768": [
+      "SEG-05126",
+      "SEG-05127",
+      "SEG-05128",
+      "SEG-05129"
+    ],
+    "AISHELL_S0769": [
+      "SEG-05164",
+      "SEG-05165",
+      "SEG-05166",
+      "SEG-05167"
+    ],
+    "AISHELL_S0770": [
+      "SEG-05202",
+      "SEG-05203",
+      "SEG-05204",
+      "SEG-05205"
+    ],
+    "AISHELL_S0901": [
+      "SEG-05240",
+      "SEG-05241",
+      "SEG-05242",
+      "SEG-05243"
+    ],
+    "AISHELL_S0902": [
+      "SEG-05278",
+      "SEG-05279",
+      "SEG-05280",
+      "SEG-05281"
+    ]
+  },
+  "verification_mode": "public_audio_onnx",
+  "runtime": {
+    "vad_mode": "silero_onnx",
+    "campp_mode": "campp_onnx",
+    "encoder_id": "campp_onnx:e6af4d4c444f3dab",
+    "audio_decoder_backend": "pyav",
+    "threshold_mode": "fixed",
+    "review_llm_mode": "mock"
+  },
+  "dataset_integrity": {
+    "total_segments": 5973,
+    "split_counts": {
+      "train": 3473,
+      "val": 750,
+      "cal": 750,
+      "test": 1000
+    },
+    "speakers_per_split": {
+      "train": 77,
+      "val": 18,
+      "cal": 18,
+      "test": 21
+    },
+    "recordings_per_split": {
+      "train": 683,
+      "val": 152,
+      "cal": 165,
+      "test": 213
+    },
+    "speaker_leakage_pairs": 0,
+    "recording_leakage_pairs": 0,
+    "source_hashes_verified": 4049,
+    "source_cross_split_count": 0
+  },
+  "model_footprint": {
+    "residual_blocks": 8,
+    "param_count": 672922,
+    "fp32_checkpoint_mb": 2.736,
+    "embedding_dim": 192
+  },
+  "broadcast_filter_test": {
+    "evaluation_scope": "pre_sliced_ground_truth_segments",
+    "test_segments_total": 1000,
+    "threshold": 0.65,
+    "natural_speech_recall_pct": 95.28,
+    "natural_speech_precision_pct": 100.0,
+    "driver_speech_recall_pct": 91.52,
+    "passenger_speech_recall_pct": 100.0,
+    "nontarget_filter_rate_pct": 100.0,
+    "overall_accuracy_pct": 97.1,
+    "confusion_matrix": {
+      "tn": 386,
+      "fp": 0,
+      "fn": 29,
+      "tp": 585
+    }
+  },
+  "calibration_verification": {
+    "split": "cal",
+    "natural_segments_evaluated": 480,
+    "pair_stats": {
+      "drivers_count": 8,
+      "enrollment_segments": 32,
+      "enrollment_recordings": 8,
+      "probe_segments": 448,
+      "same_pairs": 208,
+      "diff_pairs": 3376,
+      "passenger_imposter_pairs": 1920,
+      "other_driver_imposter_pairs": 1456
+    },
+    "eer_pct": 1.037,
+    "eer_threshold": 0.6441,
+    "same_mean_cosine": 0.821,
+    "diff_mean_cosine": 0.427,
+    "calibrated_operating_point": {
+      "reject_threshold": 0.4169,
+      "accept_threshold": 0.6369,
+      "far_at_accept_pct": 1.185,
+      "frr_at_accept_pct": 0.0,
+      "frr_at_reject_pct": 0.0,
+      "manual_review_rate_pct": 50.167,
+      "false_accepts": 40,
+      "false_rejects": 0,
+      "reviews": 1798,
+      "artifact_path": "calibration_thresholds.json",
+      "targets_met": true
+    },
+    "fixed_reference_038_062": {
+      "reject_threshold": 0.38,
+      "accept_threshold": 0.62,
+      "far_at_accept_pct": 2.518,
+      "frr_at_accept_pct": 0.0,
+      "frr_at_reject_pct": 0.0,
+      "manual_review_rate_pct": 60.407,
+      "false_accepts": 85,
+      "false_rejects": 0,
+      "reviews": 2165
+    }
+  },
+  "test_speaker_verification": {
+    "split": "test",
+    "natural_segments_evaluated": 614,
+    "pair_stats": {
+      "drivers_count": 9,
+      "enrollment_segments": 36,
+      "enrollment_recordings": 9,
+      "probe_segments": 578,
+      "same_pairs": 306,
+      "diff_pairs": 4896,
+      "passenger_imposter_pairs": 2448,
+      "other_driver_imposter_pairs": 2448
+    },
+    "eer_pct": 0.49,
+    "eer_threshold": 0.5974,
+    "same_mean_cosine": 0.836,
+    "diff_mean_cosine": 0.2895,
+    "applied_calibrated_thresholds": {
+      "reject_threshold": 0.4169,
+      "accept_threshold": 0.6369,
+      "far_at_accept_pct": 0.041,
+      "frr_at_accept_pct": 1.307,
+      "frr_at_reject_pct": 0.0,
+      "manual_review_rate_pct": 14.591,
+      "false_accepts": 2,
+      "false_rejects": 0,
+      "reviews": 759
+    },
+    "fixed_reference_038_062": {
+      "reject_threshold": 0.38,
+      "accept_threshold": 0.62,
+      "far_at_accept_pct": 0.225,
+      "frr_at_accept_pct": 0.654,
+      "frr_at_reject_pct": 0.0,
+      "manual_review_rate_pct": 20.704,
+      "false_accepts": 11,
+      "false_rejects": 0,
+      "reviews": 1077
+    }
+  },
+  "end_to_end_vad_trips_test": {
+    "trips_evaluated": 20,
+    "thresholds_source": "fixed",
+    "applied_thresholds": {
+      "reject": 0.38,
+      "accept": 0.62
+    },
+    "counts": {
+      "any_match_trips": 18,
+      "detected": 79,
+      "events": 80,
+      "natural": 40,
+      "natural_passed": 37,
+      "driver_events": 20,
+      "driver_compared": 18,
+      "driver_accepted": 18,
+      "driver_missed": 0,
+      "driver_filtered": 2,
+      "driver_review": 0,
+      "driver_rejected": 0,
+      "navigation": 40,
+      "navigation_missed_by_vad": 0,
+      "navigation_blocked": 40,
+      "passenger_events": 20,
+      "passenger_compared": 19,
+      "passenger_accepts": 0,
+      "trips_with_driver": 20,
+      "driver_hit_trips": 18,
+      "passenger_hit_without_driver_hit_trips": 0
+    },
+    "vad_speech_event_recall_pct": 98.75,
+    "e2e_natural_speech_recall_pct": 92.5,
+    "e2e_nontarget_filter_rate_pct": 100.0,
+    "any_match_trip_rate_pct": 90.0,
+    "driver_hit_trip_rate_pct": 90.0,
+    "driver_event_accept_rate_pct": 90.0,
+    "driver_compared_false_reject_rate_pct": 0.0,
+    "passenger_event_false_accept_rate_pct": 0.0,
+    "passenger_compared_false_accept_rate_pct": 0.0
+  },
+  "latency_benchmark_3s_cpu": {
+    "samples_benchmarked": 100,
+    "warmups_per_backend": 5,
+    "segment_duration_sec": 3.0,
+    "device": "cpu",
+    "concurrency": 1,
+    "torch_threads": 2,
+    "cpu_model": "Intel(R) Core(TM) i9-14900HX",
+    "logical_cores": 32,
+    "os": "Linux",
+    "torch_version": "2.16.0+cpu",
+    "scope": "decode, VAD, filter, optional speaker comparison; no HTTP or review ticket",
+    "pyav_ffmpeg_c_api_e2e_ms": {
+      "p50": 145.33,
+      "p90": 163.54,
+      "p95": 169.98,
+      "p99": 191.68,
+      "mean": 136.22
+    },
+    "pyav_comparisons": {
+      "completed": 79,
+      "latency_ms": {
+        "p50": 149.44,
+        "p90": 164.39,
+        "p95": 171.13,
+        "p99": 191.84,
+        "mean": 150.28
+      },
+      "decisions": {
+        "ACCEPT_MATCH": 59,
+        "FILTERED_NON_TARGET": 21,
+        "REJECT_MISMATCH": 20
+      },
+      "trials": [
+        {
+          "segment_id": "SEG-04978",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 168.686923,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-04979",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 159.804603,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-04980",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 151.125066,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-04981",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 145.354372,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-04982",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 146.031869,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-04983",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 141.391603,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-04984",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 161.952254,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-04985",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 161.433977,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-04986",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 143.327041,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-04987",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 149.444012,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-04988",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 145.433354,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-04989",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 143.109746,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-04990",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 135.33832,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-04991",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 134.940898,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-04992",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 143.577789,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-04993",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 164.126924,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-04994",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 130.714472,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-04995",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 150.054087,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-04996",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 152.305496,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-04997",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 105.317179,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET"
+        },
+        {
+          "segment_id": "SEG-04998",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 160.228503,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-04999",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 151.740559,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05000",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 160.543996,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05001",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 154.670698,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05002",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 137.550113,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05003",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 162.610915,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05004",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 143.753161,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05005",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 171.052791,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05006",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 156.95241,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05007",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 158.724959,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05008",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 144.31457,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05009",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 138.399023,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05010",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 192.432166,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05011",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 153.143947,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05016",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 169.922129,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05017",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 156.652334,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05018",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 141.588102,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05019",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 143.176494,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05020",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 152.048902,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05021",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 148.132035,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05022",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 142.637094,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05023",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 185.28576,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05024",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 133.644593,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05025",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 130.911459,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05026",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 151.456487,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05027",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 171.848258,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05028",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 149.930473,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05029",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 141.934644,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05030",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 156.177438,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05031",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 145.300609,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05032",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 133.378891,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05033",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 142.558357,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05034",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 144.80355,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05035",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 149.702465,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05036",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 149.774964,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05037",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 139.977283,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05038",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 140.651582,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05039",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 133.608759,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05040",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 163.473236,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05041",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 139.210298,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05320",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 151.977138,
+          "compared": true,
+          "decision": "REJECT_MISMATCH"
+        },
+        {
+          "segment_id": "SEG-05321",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 164.286814,
+          "compared": true,
+          "decision": "REJECT_MISMATCH"
+        },
+        {
+          "segment_id": "SEG-05322",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 128.943828,
+          "compared": true,
+          "decision": "REJECT_MISMATCH"
+        },
+        {
+          "segment_id": "SEG-05323",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 159.679997,
+          "compared": true,
+          "decision": "REJECT_MISMATCH"
+        },
+        {
+          "segment_id": "SEG-05324",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 147.016744,
+          "compared": true,
+          "decision": "REJECT_MISMATCH"
+        },
+        {
+          "segment_id": "SEG-05325",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 191.668316,
+          "compared": true,
+          "decision": "REJECT_MISMATCH"
+        },
+        {
+          "segment_id": "SEG-05326",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 156.5239,
+          "compared": true,
+          "decision": "REJECT_MISMATCH"
+        },
+        {
+          "segment_id": "SEG-05327",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 155.863614,
+          "compared": true,
+          "decision": "REJECT_MISMATCH"
+        },
+        {
+          "segment_id": "SEG-05328",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 137.292596,
+          "compared": true,
+          "decision": "REJECT_MISMATCH"
+        },
+        {
+          "segment_id": "SEG-05329",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 146.546278,
+          "compared": true,
+          "decision": "REJECT_MISMATCH"
+        },
+        {
+          "segment_id": "SEG-05330",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 150.512559,
+          "compared": true,
+          "decision": "REJECT_MISMATCH"
+        },
+        {
+          "segment_id": "SEG-05331",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 149.231827,
+          "compared": true,
+          "decision": "REJECT_MISMATCH"
+        },
+        {
+          "segment_id": "SEG-05332",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 134.626007,
+          "compared": true,
+          "decision": "REJECT_MISMATCH"
+        },
+        {
+          "segment_id": "SEG-05333",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 148.901587,
+          "compared": true,
+          "decision": "REJECT_MISMATCH"
+        },
+        {
+          "segment_id": "SEG-05334",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 149.775583,
+          "compared": true,
+          "decision": "REJECT_MISMATCH"
+        },
+        {
+          "segment_id": "SEG-05335",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 155.634926,
+          "compared": true,
+          "decision": "REJECT_MISMATCH"
+        },
+        {
+          "segment_id": "SEG-05336",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 164.778348,
+          "compared": true,
+          "decision": "REJECT_MISMATCH"
+        },
+        {
+          "segment_id": "SEG-05337",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 112.691336,
+          "compared": true,
+          "decision": "REJECT_MISMATCH"
+        },
+        {
+          "segment_id": "SEG-05338",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 145.807263,
+          "compared": true,
+          "decision": "REJECT_MISMATCH"
+        },
+        {
+          "segment_id": "SEG-05339",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 148.433694,
+          "compared": true,
+          "decision": "REJECT_MISMATCH"
+        },
+        {
+          "segment_id": "SEG-05588",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 81.294941,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET"
+        },
+        {
+          "segment_id": "SEG-05589",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 82.285076,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET"
+        },
+        {
+          "segment_id": "SEG-05590",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 116.558252,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET"
+        },
+        {
+          "segment_id": "SEG-05591",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 79.625072,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET"
+        },
+        {
+          "segment_id": "SEG-05592",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 81.556807,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET"
+        },
+        {
+          "segment_id": "SEG-05593",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 81.988952,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET"
+        },
+        {
+          "segment_id": "SEG-05594",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 87.786936,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET"
+        },
+        {
+          "segment_id": "SEG-05595",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 81.346807,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET"
+        },
+        {
+          "segment_id": "SEG-05596",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 82.513483,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET"
+        },
+        {
+          "segment_id": "SEG-05597",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 82.160095,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET"
+        },
+        {
+          "segment_id": "SEG-05598",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 80.689572,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET"
+        },
+        {
+          "segment_id": "SEG-05599",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 77.833924,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET"
+        },
+        {
+          "segment_id": "SEG-05600",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 83.443279,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET"
+        },
+        {
+          "segment_id": "SEG-05601",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 75.13083,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET"
+        },
+        {
+          "segment_id": "SEG-05602",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 83.171204,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET"
+        },
+        {
+          "segment_id": "SEG-05603",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 87.740231,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET"
+        },
+        {
+          "segment_id": "SEG-05604",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 79.264187,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET"
+        },
+        {
+          "segment_id": "SEG-05605",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 73.010707,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET"
+        },
+        {
+          "segment_id": "SEG-05606",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 71.853816,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET"
+        },
+        {
+          "segment_id": "SEG-05607",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 75.598647,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET"
+        }
+      ]
+    },
+    "ffmpeg_cli_subprocess_e2e_ms": {
+      "p50": 234.85,
+      "p90": 249.03,
+      "p95": 254.89,
+      "p99": 262.67,
+      "mean": 224.52
+    },
+    "ffmpeg_cli_comparisons": {
+      "completed": 79,
+      "latency_ms": {
+        "p50": 238.23,
+        "p90": 250.62,
+        "p95": 255.18,
+        "p99": 263.78,
+        "mean": 238.2
+      },
+      "decisions": {
+        "ACCEPT_MATCH": 59,
+        "FILTERED_NON_TARGET": 21,
+        "REJECT_MISMATCH": 20
+      },
+      "trials": [
+        {
+          "segment_id": "SEG-04978",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 244.780865,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-04979",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 225.049322,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-04980",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 238.051088,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-04981",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 228.94372,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-04982",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 225.630744,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-04983",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 235.496774,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-04984",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 243.200034,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-04985",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 240.853452,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-04986",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 232.386391,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-04987",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 235.093943,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-04988",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 248.599885,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-04989",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 235.483132,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-04990",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 240.286669,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-04991",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 232.575684,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-04992",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 236.48495,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-04993",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 267.901883,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-04994",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 221.06173,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-04995",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 232.360983,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-04996",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 248.69933,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-04997",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 165.681619,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET"
+        },
+        {
+          "segment_id": "SEG-04998",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 234.597312,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-04999",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 242.876872,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05000",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 223.477728,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05001",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 244.048307,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05002",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 221.680594,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05003",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 230.16887,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05004",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 231.199822,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05005",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 243.088416,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05006",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 249.618328,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05007",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 233.764024,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05008",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 229.059103,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05009",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 229.689014,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05010",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 255.056075,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05011",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 242.637999,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05016",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 239.781736,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05017",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 234.227842,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05018",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 224.055803,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05019",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 224.797775,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05020",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 235.977854,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05021",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 227.241317,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05022",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 233.324576,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05023",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 246.996852,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05024",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 222.45126,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05025",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 216.569197,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05026",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 234.525353,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05027",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 238.408488,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05028",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 239.595356,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05029",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 254.881503,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05030",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 241.940604,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05031",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 247.615668,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05032",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 228.14124,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05033",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 245.134052,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05034",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 238.232269,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05035",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 259.879307,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05036",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 235.552449,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05037",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 232.909278,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05038",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 244.954798,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05039",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 235.423403,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05040",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 245.780891,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05041",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 232.443983,
+          "compared": true,
+          "decision": "ACCEPT_MATCH"
+        },
+        {
+          "segment_id": "SEG-05320",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 244.4111,
+          "compared": true,
+          "decision": "REJECT_MISMATCH"
+        },
+        {
+          "segment_id": "SEG-05321",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 236.176802,
+          "compared": true,
+          "decision": "REJECT_MISMATCH"
+        },
+        {
+          "segment_id": "SEG-05322",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 210.318561,
+          "compared": true,
+          "decision": "REJECT_MISMATCH"
+        },
+        {
+          "segment_id": "SEG-05323",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 240.1938,
+          "compared": true,
+          "decision": "REJECT_MISMATCH"
+        },
+        {
+          "segment_id": "SEG-05324",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 245.270774,
+          "compared": true,
+          "decision": "REJECT_MISMATCH"
+        },
+        {
+          "segment_id": "SEG-05325",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 248.995017,
+          "compared": true,
+          "decision": "REJECT_MISMATCH"
+        },
+        {
+          "segment_id": "SEG-05326",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 241.210956,
+          "compared": true,
+          "decision": "REJECT_MISMATCH"
+        },
+        {
+          "segment_id": "SEG-05327",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 254.775568,
+          "compared": true,
+          "decision": "REJECT_MISMATCH"
+        },
+        {
+          "segment_id": "SEG-05328",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 244.184009,
+          "compared": true,
+          "decision": "REJECT_MISMATCH"
+        },
+        {
+          "segment_id": "SEG-05329",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 249.333855,
+          "compared": true,
+          "decision": "REJECT_MISMATCH"
+        },
+        {
+          "segment_id": "SEG-05330",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 256.286137,
+          "compared": true,
+          "decision": "REJECT_MISMATCH"
+        },
+        {
+          "segment_id": "SEG-05331",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 240.297408,
+          "compared": true,
+          "decision": "REJECT_MISMATCH"
+        },
+        {
+          "segment_id": "SEG-05332",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 219.105345,
+          "compared": true,
+          "decision": "REJECT_MISMATCH"
+        },
+        {
+          "segment_id": "SEG-05333",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 248.076048,
+          "compared": true,
+          "decision": "REJECT_MISMATCH"
+        },
+        {
+          "segment_id": "SEG-05334",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 254.644363,
+          "compared": true,
+          "decision": "REJECT_MISMATCH"
+        },
+        {
+          "segment_id": "SEG-05335",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 248.992709,
+          "compared": true,
+          "decision": "REJECT_MISMATCH"
+        },
+        {
+          "segment_id": "SEG-05336",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 262.619188,
+          "compared": true,
+          "decision": "REJECT_MISMATCH"
+        },
+        {
+          "segment_id": "SEG-05337",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 211.236553,
+          "compared": true,
+          "decision": "REJECT_MISMATCH"
+        },
+        {
+          "segment_id": "SEG-05338",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 241.560907,
+          "compared": true,
+          "decision": "REJECT_MISMATCH"
+        },
+        {
+          "segment_id": "SEG-05339",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 235.756809,
+          "compared": true,
+          "decision": "REJECT_MISMATCH"
+        },
+        {
+          "segment_id": "SEG-05588",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 172.889125,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET"
+        },
+        {
+          "segment_id": "SEG-05589",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 174.250383,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET"
+        },
+        {
+          "segment_id": "SEG-05590",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 186.689371,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET"
+        },
+        {
+          "segment_id": "SEG-05591",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 162.850046,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET"
+        },
+        {
+          "segment_id": "SEG-05592",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 188.034471,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET"
+        },
+        {
+          "segment_id": "SEG-05593",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 168.604333,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET"
+        },
+        {
+          "segment_id": "SEG-05594",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 164.593856,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET"
+        },
+        {
+          "segment_id": "SEG-05595",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 177.064783,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET"
+        },
+        {
+          "segment_id": "SEG-05596",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 181.552806,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET"
+        },
+        {
+          "segment_id": "SEG-05597",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 171.464451,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET"
+        },
+        {
+          "segment_id": "SEG-05598",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 168.531636,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET"
+        },
+        {
+          "segment_id": "SEG-05599",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 185.216425,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET"
+        },
+        {
+          "segment_id": "SEG-05600",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 165.375756,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET"
+        },
+        {
+          "segment_id": "SEG-05601",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 194.472174,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET"
+        },
+        {
+          "segment_id": "SEG-05602",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 173.401866,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET"
+        },
+        {
+          "segment_id": "SEG-05603",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 172.013108,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET"
+        },
+        {
+          "segment_id": "SEG-05604",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 176.749324,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET"
+        },
+        {
+          "segment_id": "SEG-05605",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 162.030855,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET"
+        },
+        {
+          "segment_id": "SEG-05606",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 157.96107,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET"
+        },
+        {
+          "segment_id": "SEG-05607",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 164.306248,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET"
+        }
+      ]
+    }
+  }
+}

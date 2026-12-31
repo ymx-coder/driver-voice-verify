@@ -1,0 +1,156 @@
+"""本机演示服务验收。使用公开测试集模拟角色，不发送真实订单或身份信息。"""
+
+import json
+import os
+import uuid
+from datetime import UTC, datetime
+from pathlib import Path
+
+import httpx
+
+DATA = Path(__file__).resolve().parents[1] / "data"
+
+
+def main():
+    port = int(os.getenv("CHECK_PORT", "8090"))
+    clips = Path(os.environ["VOICE_CLIP_DIR"])
+    tag = uuid.uuid4().hex[:10]
+    driver = "demo-" + tag
+    agent = {"Authorization": "Bearer " + os.environ["API_AUTH_TOKEN"]}
+    reviewer = {"Authorization": "Bearer " + os.environ["REVIEWER_API_TOKEN"]}
+    manifest = json.loads((DATA / "sample_wavs_manifest.json").read_bytes())
+    trip = manifest["mixed_vad_eval_trips"][0]
+    rows = [json.loads(line) for line in (DATA / "segments.jsonl").read_bytes().splitlines()]
+    test = [
+        row
+        for row in rows
+        if row["split"] == "test" and row["speaker_id"] == trip["target_driver_id"]
+    ]
+    probe_ids = {ev["segment_id"] for ev in trip["ground_truth_intervals"]}
+    template = [row for row in test if row["recording_id"] == test[0]["recording_id"]][:4]
+    assert all(row["segment_id"] not in probe_ids for row in template)
+
+    def upload(path):
+        return (path.name, path.read_bytes(), "audio/wav")
+
+    audio = {"file": upload(DATA / trip["path"])}
+    report = {"checked_at": datetime.now(UTC).isoformat(), "port": port, "trip": trip["trip_id"]}
+    with httpx.Client(base_url=f"http://127.0.0.1:{port}", timeout=35, trust_env=False) as c:
+
+        def call(method, path, status=200, headers=agent, **kwargs):
+            res = c.request(method, path, headers=headers, **kwargs)
+            assert res.status_code == status, (path, res.status_code, res.text[:180])
+            return res.json()
+
+        report["health"] = call("GET", "/healthz")
+        ready = report["ready"] = call("GET", "/readyz")
+        assert (
+            ready["ready"]
+            and ready["reviewer_auth_enabled"]
+            and ready["template_encryption_enabled"]
+        )
+        assert ready["vad_mode"] == "silero_onnx" and ready["campp_mode"] == "campp_onnx"
+        enroll = call(
+            "POST",
+            "/api/v1/drivers/enroll",
+            data={"driver_id": driver},
+            files=[("files", upload(clips / row["path"])) for row in template],
+        )
+        assert enroll["embedding_dim"] == 192
+        report["enrollment"] = enroll
+        path = "/api/v1/trip-reviews"
+        payload = dict(
+            trip_id="TR-" + tag,
+            driver_id=driver,
+            trigger="passenger_report",
+            risk_ref="feedback-" + tag,
+            audio_ref="clip-" + tag,
+        )
+        case = call("POST", path, 201, data=payload, files=audio)
+        assert case["state"] == "pending" and case["signal"] == "match_present"
+        assert {"ACCEPT_MATCH", "REJECT_MISMATCH", "FILTERED_NON_TARGET"} <= {
+            s["decision"] for s in case["segments"]
+        }
+        call("POST", path, 409, data=payload, files=audio)
+        detail = path + "/" + payload["trip_id"]
+        call("GET", detail, 403)
+        backlog = call("GET", path, headers=reviewer)
+        assert any(r["trip_id"] == payload["trip_id"] for r in backlog)
+
+        def act(url, status=200, **kwargs):
+            return call("POST", url + "/actions", status, headers=reviewer, json=kwargs)
+
+        act(
+            detail,
+            409,
+            version=1,
+            action="verify",
+            evidence_type="identity_recheck",
+            evidence_ref=payload["audio_ref"],
+        )
+        request = act(
+            detail,
+            version=1,
+            action="request_recheck",
+            evidence_type="recheck_request",
+            evidence_ref="REQ-" + tag,
+        )
+        assert request["state"] == "awaiting_recheck"
+        receipt = dict(
+            version=2,
+            action="verify",
+            evidence_type="identity_recheck",
+            evidence_ref="RECHECK-" + tag,
+        )
+        closed = act(detail, **receipt)
+        assert closed["state"] == "verified"
+        act(detail, 409, **receipt)
+        report["with_audio"] = call("GET", detail, headers=reviewer)
+        assert report["with_audio"] == closed
+        missing = {
+            **payload,
+            "trip_id": "NOAUDIO-" + tag,
+            "trigger": "identity_alert",
+            "risk_ref": "risk-" + tag,
+        }
+        missing.pop("audio_ref")
+        no_audio = call("POST", path, 201, data=missing)
+        assert no_audio["signal"] == "no_audio" and no_audio["state"] == "pending"
+        report["without_audio"] = act(
+            path + "/" + missing["trip_id"],
+            version=1,
+            action="refer",
+            evidence_type="offline_review",
+            evidence_ref="CHECK-" + tag,
+            referral_ref="RISK-" + tag,
+        )
+        assert report["without_audio"]["state"] == "referred"
+        recording = call(
+            "POST", "/api/v1/verify/recording", data={"driver_id": driver}, files=audio
+        )
+        assert not any(seg["template_updated"] for seg in recording["segments"])
+        assert recording["template_version"] == enroll["template_version"]
+        report["template_version_after_review"] = recording["template_version"]
+        # 模拟上游将整段标为重叠。剔除所有可用语音后必须返回证据不足。
+        overlapped = call(
+            "POST",
+            path,
+            201,
+            data={
+                **payload,
+                "trip_id": "OVERLAP-" + tag,
+                "risk_ref": "flag-" + tag,
+                "overlap_intervals": '[{"start_sec":0,"end_sec":16}]',
+            },
+            files=audio,
+        )
+        assert overlapped["signal"] == "insufficient_audio" and not overlapped["segments"]
+        report["excluded_overlap"] = overlapped["signal"]
+        report["duplicate_wrong_role_reused_evidence_stale"] = [409, 403, 409, 409]
+        assert call("DELETE", "/api/v1/drivers/" + driver)["deleted"]
+        report["test_template_removed"] = True
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+
+
+if __name__ == "__main__":
+    main()

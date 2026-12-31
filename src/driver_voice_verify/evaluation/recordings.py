@@ -53,6 +53,15 @@ def load_manifest(
         for event in trip["ground_truth_intervals"]:
             if role_by_id.get(event["speaker_id"]) != event["speaker_role"]:
                 raise ValueError("多段录音引用了测试集以外的身份。")
+            origin = test.get(event.get("segment_id"))
+            if event.get("segment_id") and (
+                origin is None
+                or origin.speaker_id != event["speaker_id"]
+                or origin.speaker_role != event["speaker_role"]
+            ):
+                raise ValueError("行程事件和测试集原片段不匹配。")
+            if "audio_root" in manifest and not origin:
+                raise ValueError("文件语料的行程缺少源 segment_id，无法核对模板与探测片段隔离。")
     return manifest
 
 
@@ -63,9 +72,18 @@ def enroll_test_drivers(
     features: np.ndarray,
     *,
     audio_root: Path | None = None,
-) -> None:
+) -> dict[str, list[str]]:
     benchmark_ids = {item["segment_id"] for item in manifest["benchmark_3s_wavs"]}
-    excluded = {s.recording_id for s in segments if s.segment_id in benchmark_ids}
+    # 同一条源语音可能又被加噪、裁剪后编入行程。注册时须剔除整条源录音。
+    trip_ids = {
+        event["segment_id"]
+        for trip in manifest["mixed_vad_eval_trips"]
+        for event in trip["ground_truth_intervals"]
+        if "segment_id" in event
+    }
+    probes = benchmark_ids | trip_ids
+    excluded = {s.recording_id for s in segments if s.segment_id in probes}
+    enrolled = {}
     drivers = {item["target_driver_id"] for item in manifest["mixed_vad_eval_trips"]}
     drivers.update(
         item["speaker_id"]
@@ -89,6 +107,8 @@ def enroll_test_drivers(
             audio_root=audio_root,
         )
         pipeline.store.enroll_driver(driver, list(vectors), encoder_id=pipeline.campp.encoder_id)
+        enrolled[driver] = [segments[i].segment_id for i in indices]
+    return enrolled
 
 
 def _pct(numerator: int, denominator: int) -> float | None:
@@ -98,14 +118,15 @@ def _pct(numerator: int, denominator: int) -> float | None:
 def eval_end_to_end_vad_trips(
     pipeline: DriverVoiceVerificationPipeline, trips: list[dict[str, Any]]
 ) -> dict[str, Any]:
-    """按照标注区间统计事件召回。条件误通过率在 VAD 至少检出一次的乘客事件上计算。"""
+    """按标注事件归因。录音包含匹配片段时，还要区分命中的是司机还是乘客。"""
     counts: Counter[str] = Counter()
     for trip in trips:
         path: Path = trip["path"]
         response = pipeline.verify_recording_bytes(
             driver_id=trip["target_driver_id"], raw_bytes=path.read_bytes(), filename=path.name
         )
-        counts["accepted_trips"] += int(response.overall_decision == "ACCEPT_MATCH")
+        counts["any_match_trips"] += int(response.overall_decision == "ACCEPT_MATCH")
+        driver_present = driver_hit = passenger_hit = False
         for event in trip["ground_truth_intervals"]:
             start, end = event["start_sec"], event["end_sec"]
             # 要求覆盖至少 45% 的标注时长。一个跨越多人的长窗口不应同时记为多人命中。
@@ -120,15 +141,36 @@ def eval_end_to_end_vad_trips(
             if event["is_natural_speech"]:
                 counts["natural"] += 1
                 counts["natural_passed"] += passed
-                if event["speaker_role"] == "passenger" and matches:
-                    counts["detected_passengers"] += 1
-                    counts["passenger_accepts"] += any(
-                        s.decision == "ACCEPT_MATCH" for s in matches
+                # 同一事件可能被切成多段，按匹配、待复核、拒绝的优先级只计一次。
+                decisions = {s.decision for s in matches}
+                accepted = "ACCEPT_MATCH" in decisions
+                compared = any(s.cosine_similarity is not None for s in matches)
+                if event["speaker_role"] == "passenger":
+                    passenger_hit |= accepted
+                    counts["passenger_events"] += 1
+                    counts["passenger_compared"] += compared
+                    counts["passenger_accepts"] += accepted
+                elif event["speaker_id"] == trip["target_driver_id"]:
+                    driver_present = True
+                    driver_hit |= accepted
+                    counts["driver_events"] += 1
+                    counts["driver_compared"] += compared
+                    counts["driver_accepted"] += accepted
+                    counts["driver_missed"] += not matches
+                    counts["driver_filtered"] += bool(matches) and not passed
+                    counts["driver_review"] += not accepted and "MANUAL_REVIEW" in decisions
+                    counts["driver_rejected"] += (
+                        not accepted
+                        and "MANUAL_REVIEW" not in decisions
+                        and "REJECT_MISMATCH" in decisions
                     )
             else:
                 counts["navigation"] += 1
                 counts["navigation_missed_by_vad"] += not matches
                 counts["navigation_blocked"] += not passed
+        counts["trips_with_driver"] += driver_present
+        counts["driver_hit_trips"] += driver_hit
+        counts["passenger_hit_without_driver_hit_trips"] += passenger_hit and not driver_hit
 
     return {
         "trips_evaluated": len(trips),
@@ -141,9 +183,17 @@ def eval_end_to_end_vad_trips(
         "vad_speech_event_recall_pct": _pct(counts["detected"], counts["events"]),
         "e2e_natural_speech_recall_pct": _pct(counts["natural_passed"], counts["natural"]),
         "e2e_nontarget_filter_rate_pct": _pct(counts["navigation_blocked"], counts["navigation"]),
-        "trip_driver_verify_accept_rate_pct": _pct(counts["accepted_trips"], len(trips)),
-        "passenger_segment_false_accept_rate_pct": _pct(
-            counts["passenger_accepts"], counts["detected_passengers"]
+        "any_match_trip_rate_pct": _pct(counts["any_match_trips"], len(trips)),
+        "driver_hit_trip_rate_pct": _pct(counts["driver_hit_trips"], counts["trips_with_driver"]),
+        "driver_event_accept_rate_pct": _pct(counts["driver_accepted"], counts["driver_events"]),
+        "driver_compared_false_reject_rate_pct": _pct(
+            counts["driver_rejected"], counts["driver_compared"]
+        ),
+        "passenger_event_false_accept_rate_pct": _pct(
+            counts["passenger_accepts"], counts["passenger_events"]
+        ),
+        "passenger_compared_false_accept_rate_pct": _pct(
+            counts["passenger_accepts"], counts["passenger_compared"]
         ),
     }
 
@@ -158,11 +208,21 @@ def _stats(samples: list[float]) -> dict[str, float]:
     }
 
 
+def _cpu_model() -> str:
+    """Docker/Linux 上 platform.processor() 常为空，只给指令集无法复核机器配置。"""
+    cpuinfo = Path("/proc/cpuinfo")
+    if cpuinfo.is_file():
+        for line in cpuinfo.read_text(encoding="utf-8", errors="replace").splitlines():
+            if line.startswith("model name"):
+                return line.partition(":")[2].strip()
+    return platform.processor() or platform.machine()
+
+
 def benchmark_3s_cpu_latency(
     pipeline: DriverVoiceVerificationPipeline, items: list[dict[str, Any]], *, skip_cli: bool
 ) -> dict[str, Any]:
     """测量文件解码至同步返回，不含网络、模型初始化、模板注册及复核工单写入。"""
-    target = next(w["speaker_id"] for w in items if w["speaker_role"] == "driver")
+    reference = next(w["speaker_id"] for w in items if w["speaker_role"] == "driver")
     metrics: dict[str, Any] = {
         "samples_benchmarked": len(items),
         "warmups_per_backend": min(5, len(items)),
@@ -170,7 +230,7 @@ def benchmark_3s_cpu_latency(
         "device": "cpu",
         "concurrency": 1,
         "torch_threads": torch.get_num_threads(),
-        "cpu_model": platform.processor() or platform.machine(),
+        "cpu_model": _cpu_model(),
         "logical_cores": os.cpu_count(),
         "os": platform.system(),
         "torch_version": str(torch.__version__),
@@ -181,9 +241,12 @@ def benchmark_3s_cpu_latency(
         paths["ffmpeg_cli"] = "ffmpeg_cli_subprocess_e2e_ms"
     for backend, key in paths.items():
         elapsed, scored = [], []
+        rows = []
         decisions: Counter[str] = Counter()
         # 两条解码路径分别预热。独立外部计时，记录快速退出样本对分位数的影响。
         for i, item in enumerate(items[:5] + items):
+            # 司机用本人独立注册模板，其余输入才与固定参考司机比对。
+            target = item["speaker_id"] if item["speaker_role"] == "driver" else reference
             start = time.perf_counter_ns()
             response = pipeline.verify_segment_file(
                 driver_id=target,
@@ -198,10 +261,21 @@ def benchmark_3s_cpu_latency(
             decisions[response.decision] += 1
             if response.cosine_similarity is not None:
                 scored.append(duration)
+            rows.append(
+                {
+                    "segment_id": item.get("segment_id"),
+                    "role": item["speaker_role"],
+                    "template_id": target,
+                    "elapsed_ms": round(duration, 6),
+                    "compared": response.cosine_similarity is not None,
+                    "decision": response.decision,
+                }
+            )
         metrics[key] = _stats(elapsed)
         metrics[backend + "_comparisons"] = {
             "completed": len(scored),
             "latency_ms": _stats(scored),
             "decisions": dict(decisions),
+            "trials": rows,
         }
     return metrics

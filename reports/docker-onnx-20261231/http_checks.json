@@ -1,0 +1,146 @@
+{
+  "checked_at": "2026-12-31T08:26:47.005747+00:00",
+  "port": 18090,
+  "trip": "TRIP-01",
+  "health": {
+    "status": "ok"
+  },
+  "ready": {
+    "ready": true,
+    "filter_weights_loaded": true,
+    "vad_mode": "silero_onnx",
+    "campp_mode": "campp_onnx",
+    "review_llm_mode": "mock",
+    "audio_decoder_backend": "pyav",
+    "thresholds_source": "fixed",
+    "filter_threshold": 0.65,
+    "encoder_id": "campp_onnx:e6af4d4c444f3dab",
+    "auth_enabled": true,
+    "reviewer_auth_enabled": true,
+    "template_encryption_enabled": true,
+    "thresholds": {
+      "reject": 0.38,
+      "accept": 0.62
+    }
+  },
+  "enrollment": {
+    "driver_id": "demo-d04576ec21",
+    "embedding_dim": 192,
+    "sample_count": 4,
+    "template_version": 1,
+    "campp_mode": "campp_onnx"
+  },
+  "with_audio": {
+    "trip_id": "TR-d04576ec21",
+    "driver_id": "demo-d04576ec21",
+    "trigger": "passenger_report",
+    "risk_ref": "feedback-d04576ec21",
+    "audio_ref": "clip-d04576ec21",
+    "version": 3,
+    "state": "verified",
+    "created_at": "2026-12-31T08:26:48.100152+00:00",
+    "history": [
+      {
+        "version": 1,
+        "action": "request_recheck",
+        "evidence_type": "recheck_request",
+        "evidence_ref": "REQ-d04576ec21",
+        "referral_ref": null,
+        "actor": "reviewer-local-1",
+        "at": "2026-12-31T08:26:48.435853+00:00",
+        "from_state": "pending",
+        "to_state": "awaiting_recheck"
+      },
+      {
+        "version": 2,
+        "action": "verify",
+        "evidence_type": "identity_recheck",
+        "evidence_ref": "RECHECK-d04576ec21",
+        "referral_ref": null,
+        "actor": "reviewer-local-1",
+        "at": "2026-12-31T08:26:48.448027+00:00",
+        "from_state": "awaiting_recheck",
+        "to_state": "verified"
+      }
+    ],
+    "encoder": "campp_onnx:e6af4d4c444f3dab",
+    "thresholds": [
+      0.38,
+      0.62
+    ],
+    "signal": "match_present",
+    "segments": [
+      {
+        "start_sec": 0.64,
+        "end_sec": 3.072,
+        "decision": "ACCEPT_MATCH"
+      },
+      {
+        "start_sec": 4.416,
+        "end_sec": 5.792,
+        "decision": "FILTERED_NON_TARGET"
+      },
+      {
+        "start_sec": 5.952,
+        "end_sec": 6.816,
+        "decision": "FILTERED_NON_TARGET"
+      },
+      {
+        "start_sec": 8.0,
+        "end_sec": 10.4,
+        "decision": "REJECT_MISMATCH"
+      },
+      {
+        "start_sec": 11.776,
+        "end_sec": 14.24,
+        "decision": "FILTERED_NON_TARGET"
+      }
+    ],
+    "template_version": 1,
+    "excluded_overlap_count": 0
+  },
+  "without_audio": {
+    "trip_id": "NOAUDIO-d04576ec21",
+    "driver_id": "demo-d04576ec21",
+    "trigger": "identity_alert",
+    "risk_ref": "risk-d04576ec21",
+    "audio_ref": null,
+    "version": 2,
+    "state": "referred",
+    "created_at": "2026-12-31T08:26:48.465134+00:00",
+    "history": [
+      {
+        "version": 1,
+        "action": "refer",
+        "evidence_type": "offline_review",
+        "evidence_ref": "CHECK-d04576ec21",
+        "referral_ref": "RISK-d04576ec21",
+        "actor": "reviewer-local-1",
+        "at": "2026-12-31T08:26:48.475592+00:00",
+        "from_state": "pending",
+        "to_state": "referred"
+      }
+    ],
+    "encoder": null,
+    "thresholds": null,
+    "signal": "no_audio",
+    "segments": [],
+    "template_version": null
+  },
+  "template_version_after_review": 1,
+  "excluded_overlap": "insufficient_audio",
+  "duplicate_wrong_role_reused_evidence_stale": [
+    409,
+    403,
+    409,
+    409
+  ],
+  "test_template_removed": true,
+  "restart_history_verified": true,
+  "image": "sha256:e43a99c8ac6d0fe9cff6d180b5023dceb755c42e48e9dadfec9d76f1af049bee",
+  "post_restart_at": "2026-12-31T08:27:37.916950+00:00",
+  "docker": "29.10.2",
+  "compose": "5.8.1",
+  "host_test_result": "55 passed in 11.21s",
+  "script": "../../checks/docker_flow.py"
+}

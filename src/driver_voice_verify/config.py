@@ -23,6 +23,8 @@ class Settings(BaseSettings):
 
     app_env: Literal["development", "production"] = Field(default="development")
     api_auth_token: str = Field(default="")
+    reviewer_api_token: str = Field(default="")
+    reviewer_id: str = Field(default="demo-reviewer", min_length=2, max_length=64)
     template_encryption_key: str = Field(default="")
 
     ffmpeg_bin: str = Field(default="ffmpeg")
@@ -80,11 +82,20 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def validate_inference_config(self) -> Self:
         """让服务与评测共享验证集的播报过滤阈值，显式配置仍然优先。"""
+        reviewer = self.reviewer_api_token.strip()
+        if reviewer and (
+            not self.api_auth_token.strip() or reviewer == self.api_auth_token.strip()
+        ):
+            raise ValueError("复核服务与上游受理服务必须使用独立凭据")
+        if reviewer and self.app_env == "production" and len(reviewer) < 24:
+            raise ValueError("生产复核令牌长度不足")
         if self.app_env == "production":
             if len(self.api_auth_token.strip()) < 24:
                 raise ValueError("APP_ENV=production 要求配置不少于 24 字符的 API_AUTH_TOKEN。")
             if len(self.template_encryption_key.strip()) < 24:
-                raise ValueError("APP_ENV=production 要求配置不少于 24 字符的 TEMPLATE_ENCRYPTION_KEY。")
+                raise ValueError(
+                    "APP_ENV=production 要求配置不少于 24 字符的 TEMPLATE_ENCRYPTION_KEY。"
+                )
         if self.verify_reject_threshold >= self.verify_accept_threshold:
             raise ValueError("声纹拒绝阈值必须低于接受阈值。")
         if self.min_speech_seconds > self.segment_seconds:

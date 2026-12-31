@@ -9,11 +9,12 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from functools import partial
+from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from anyio import CapacityLimiter, to_thread
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, Request, UploadFile
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
 from driver_voice_verify.config import Settings, get_settings
@@ -26,6 +27,7 @@ from driver_voice_verify.schemas import (
     SpeechInterval,
 )
 from driver_voice_verify.verification import DriverVoiceVerificationPipeline
+from driver_voice_verify.verification.trip_review import ReviewAction, Trigger, TripReviews
 
 
 @dataclass
@@ -64,18 +66,20 @@ def create_app(
     logger = setup_logging(cfg.log_level)
     # 延迟模型加载与 SQLite 建表，导入应用工厂不访问驾驶员数据库。
     pipe: DriverVoiceVerificationPipeline
+    reviews: TripReviews
     limiter: CapacityLimiter
     spans = TypeAdapter(list[SpeechInterval])
     telemetry = VerifyTelemetry()
 
     @asynccontextmanager
     async def lifespan(app_instance: FastAPI) -> AsyncIterator[None]:
-        nonlocal pipe, limiter
+        nonlocal pipe, limiter, reviews
         limiter = CapacityLimiter(cfg.inference_concurrency)
         pipe = pipeline or await to_thread.run_sync(
             partial(DriverVoiceVerificationPipeline, settings=cfg)
         )
         app_instance.state.pipeline = pipe
+        reviews = await to_thread.run_sync(TripReviews, pipe.store.db_path)
         app_instance.state.ready = True
         logger.info(
             "声纹核验服务启动 | filter_loaded=%s | vad=%s | campp=%s | review_llm=%s",
@@ -151,6 +155,28 @@ def create_app(
 
     AuthDep = Depends(require_api_auth)
 
+    def reviewer(authorization: str | None = Header(default=None)) -> str:
+        expected = cfg.reviewer_api_token.strip()
+        if not expected:
+            if cfg.app_env == "development" and not cfg.api_auth_token.strip():
+                return "demo-reviewer"
+            raise HTTPException(status_code=403, detail="尚未配置复核员身份")
+        scheme, _, supplied = (authorization or "").partition(" ")
+        if scheme.lower() != "bearer" or not hmac.compare_digest(
+            supplied.strip().encode(), expected.encode()
+        ):
+            raise HTTPException(status_code=403, detail="需要独立复核员凭据")
+        return cfg.reviewer_id
+
+    # reviewer 是工厂内部的依赖，避免延迟求值把 actor 当作客户端查询参数。
+    ReviewerDep = Depends(reviewer)
+
+    _static_index = Path(__file__).resolve().parent / "static" / "index.html"
+
+    @app.get("/", response_class=HTMLResponse, tags=["ui"])
+    async def reviewer_console() -> HTMLResponse:
+        return HTMLResponse(_static_index.read_text(encoding="utf-8"))
+
     @app.get("/healthz", tags=["ops"])
     async def healthz() -> dict[str, str]:
         return {"status": "ok"}
@@ -168,6 +194,7 @@ def create_app(
             "filter_threshold": cfg.filter_threshold,
             "encoder_id": pipe.campp.encoder_id,
             "auth_enabled": bool(cfg.api_auth_token.strip()),
+            "reviewer_auth_enabled": bool(cfg.reviewer_api_token.strip()),
             "template_encryption_enabled": pipe.store.encryption_enabled,
             "thresholds": {
                 "reject": pipe.reject_threshold,
@@ -186,6 +213,73 @@ def create_app(
         return data
 
     max_bytes = int(cfg.max_audio_file_mb * 1024 * 1024)
+
+    def parse_overlaps(value: str) -> list[SpeechInterval]:
+        try:
+            overlaps = spans.validate_json(value)
+        except ValidationError as exc:
+            raise HTTPException(status_code=422, detail="请传入含起止时间的重叠区间数组") from exc
+        if any(iv.end_sec > cfg.max_audio_duration_seconds + 0.05 for iv in overlaps):
+            raise HTTPException(status_code=422, detail="重叠区间超出录音时长上限")
+        return overlaps
+
+    @app.post("/api/v1/trip-reviews", status_code=201, tags=["trip-review"], dependencies=[AuthDep])
+    async def open_trip_review(
+        trip_id: Annotated[str, Form(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{1,79}$")],
+        driver_id: Annotated[str, Form(min_length=2, max_length=64)],
+        trigger: Annotated[Trigger, Form()],
+        risk_ref: Annotated[str, Form(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{1,79}$")],
+        audio_ref: Annotated[str | None, Form(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{1,79}$")] = None,
+        file: UploadFile | None = None,
+        overlap_intervals: Annotated[str, Form(max_length=16384)] = "[]",
+    ) -> dict:
+        """上游已标记的争议行程。只处理授权片段，一次建单，不按每个说话人重复派单。"""
+        overlaps = parse_overlaps(overlap_intervals)
+        if bool(file) != bool(audio_ref) or (not file and overlaps):
+            raise HTTPException(
+                status_code=422, detail="上传时需一并提供音频凭据编号，缺录音时不传两者"
+            )
+        result = None
+        if file:
+            raw = await read_audio(file, max_bytes)
+            result = await to_thread.run_sync(
+                partial(
+                    pipe.verify_recording_bytes,
+                    driver_id=driver_id,
+                    raw_bytes=raw,
+                    filename=file.filename or "trip.wav",
+                    overlap_intervals=overlaps,
+                    create_review_ticket=False,
+                ),
+                limiter=limiter,
+            )
+        return await to_thread.run_sync(
+            partial(
+                reviews.open,
+                trip_id=trip_id,
+                driver_id=driver_id,
+                trigger=trigger,
+                risk_ref=risk_ref,
+                audio_ref=audio_ref,
+                result=result,
+                encoder=pipe.campp.encoder_id,
+                thresholds=(pipe.reject_threshold, pipe.accept_threshold),
+            )
+        )
+
+    @app.get("/api/v1/trip-reviews", tags=["trip-review"], dependencies=[Depends(reviewer)])
+    def pending_trips(limit: int = Query(default=50, ge=1, le=200)) -> list[dict]:
+        return reviews.pending(limit)
+
+    @app.get(
+        "/api/v1/trip-reviews/{trip_id}", tags=["trip-review"], dependencies=[Depends(reviewer)]
+    )
+    def trip_details(trip_id: str) -> dict:
+        return reviews.get(trip_id)
+
+    @app.post("/api/v1/trip-reviews/{trip_id}/actions", tags=["trip-review"])
+    def review_trip(trip_id: str, body: ReviewAction, actor: str = ReviewerDep) -> dict:
+        return reviews.act(trip_id, body, actor)
 
     @app.post(
         "/api/v1/drivers/enroll",
@@ -227,14 +321,7 @@ def create_app(
             str, Form(description="上游标记的多人重叠区间 JSON，单位为秒", max_length=16384)
         ] = "[]",
     ) -> RecordingVerificationResponse:
-        try:
-            overlaps = spans.validate_json(overlap_intervals)
-        except ValidationError as exc:
-            raise HTTPException(
-                status_code=422, detail="重叠区间应为包含 start_sec 与 end_sec 的 JSON 数组。"
-            ) from exc
-        if any(iv.end_sec > cfg.max_audio_duration_seconds + 0.05 for iv in overlaps):
-            raise HTTPException(status_code=422, detail="重叠区间超出录音时长上限。")
+        overlaps = parse_overlaps(overlap_intervals)
         raw = await read_audio(file, max_bytes)
         # 解码、PyTorch/ONNX 推理和 SQLite I/O 都在有界工作线程内运行。
         # 调用方断开时仍等待当前任务完成，避免提前释放并发名额。
@@ -259,7 +346,7 @@ def create_app(
         "/api/v1/reviews",
         response_model=list[ReviewTicket],
         tags=["manual-review"],
-        dependencies=[AuthDep],
+        dependencies=[ReviewerDep],
     )
     def api_list_reviews(
         status: str | None = Query(default="PENDING"),
@@ -271,16 +358,16 @@ def create_app(
         "/api/v1/reviews/{ticket_id}/resolve",
         response_model=ReviewTicket,
         tags=["manual-review"],
-        dependencies=[AuthDep],
     )
     def api_resolve_review(
         ticket_id: str,
         body: ResolveReviewRequest,
+        actor: str = ReviewerDep,
     ) -> ReviewTicket:
         resolved = pipe.store.resolve_review_ticket(
             ticket_id=ticket_id,
             resolution=body.resolution,
-            reviewer_id=body.reviewer_id,
+            reviewer_id=actor if cfg.reviewer_api_token.strip() else body.reviewer_id,
         )
         if resolved is None:
             raise HTTPException(status_code=404, detail=f"复核工单不存在: {ticket_id}")

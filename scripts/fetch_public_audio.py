@@ -1,5 +1,5 @@
 """抓取公开开源多说话人中文语音（AISHELL-1, Apache-2.0）与多音色神经导航播报（edge-tts），
-构建 5,973 条防泄漏真实车厢语音数据集、20 条真实多段混合行程录音与 100 条 3 秒测速样本。
+构建 5,973 条叠加模拟车厢声学的音频片段、20 条模拟多段行程录音与 100 条 3 秒测速样本。
 
 开源合规与实验纪律：
 1. 自然对话（司机与乘客）：全部来自公开 Apache-2.0 语料 shenyunhang/AISHELL-1（120 名真实中文说话人，16 kHz 单声道 WAV）；
@@ -25,7 +25,6 @@ from pathlib import Path
 from typing import Any
 
 import av
-import edge_tts
 import numpy as np
 from scipy.signal import butter, sosfilt
 
@@ -393,6 +392,8 @@ async def _synth_edge_tts_one(text: str, voice: str, rate: str, dst: Path, sem: 
         for attempt in range(8):
             try:
                 tmp = dst.with_suffix(".mp3.part")
+                import edge_tts
+
                 comm = edge_tts.Communicate(text=text, voice=voice, rate=rate)
                 await asyncio.wait_for(comm.save(str(tmp)), timeout=25.0)
                 if tmp.stat().st_size < 1500:
@@ -411,19 +412,15 @@ def fetch_navigation_tts_clips(raw_root: Path) -> dict[str, dict[str, list[Path]
     """按划分隔离的 14 种中文神经语音合成真实导航播报音频池。"""
     nav_root = raw_root / "nav_tts"
     jobs: list[tuple[str, str, str, Path]] = []
-    voice_clips: dict[str, dict[str, list[Path]]] = {}
     rates = ["-5%", "+0%", "+5%", "+10%"]
     global_idx = 0
     for split, spec in SPLIT_SPECS.items():
-        voice_clips[split] = {}
         for v in spec["nav_voices"]:
-            voice_clips[split][v] = []
             for j in range(spec["unique_tts_per_voice"]):
                 text = build_nav_sentence(global_idx)
                 rate = rates[j % len(rates)]
                 dst = nav_root / split / v / f"nav_{j:03d}.mp3"
                 jobs.append((text, v, rate, dst))
-                voice_clips[split][v].append(dst)
                 global_idx += 1
 
     already = sum(1 for _, _, _, p in jobs if p.is_file() and p.stat().st_size > 2000)
@@ -447,21 +444,36 @@ def fetch_navigation_tts_clips(raw_root: Path) -> dict[str, dict[str, list[Path]
                 )
 
     asyncio.run(_run_all())
-    # 合并每个音色目录下全部已缓存的高质量神经语音（含先前已合成的更多句子）
+    return cached_navigation(raw_root)
+
+
+def cached_navigation(raw_root: Path) -> dict[str, dict[str, list[Path]]]:
+    """按生成时的固定顺序读取本地缓存，池大小会改变每个导航片段的底音。"""
+    nav_root = raw_root / "nav_tts"
+    voice_clips: dict[str, dict[str, list[Path]]] = {}
     for split, spec in SPLIT_SPECS.items():
+        voice_clips[split] = {}
         for v in spec["nav_voices"]:
             vdir = nav_root / split / v
             all_mp3s = sorted(p for p in vdir.glob("*.mp3") if p.stat().st_size > 2000)
-            if all_mp3s:
-                voice_clips[split][v] = all_mp3s
+            if not all_mp3s:
+                raise FileNotFoundError(f"缺少导航音色缓存 {split}/{v}")
+            voice_clips[split][v] = all_mp3s
     return voice_clips
 
 
 def build_public_dataset(raw_root: Path, data_dir: Path, clips_root: Path) -> dict[str, Any]:
-    """构建 5,973 条真实音频片段数据集 + 20 条真实多段混合行程 + 100 条 3 秒测速 WAV。"""
+    """获取缺少的原始文件后，调用与离线重放相同的生成器。"""
+    fetch_aishell1_speakers(raw_root)
+    fetch_navigation_tts_clips(raw_root)
+    return render_cached_dataset(raw_root, data_dir, clips_root)
+
+
+def render_cached_dataset(raw_root: Path, data_dir: Path, clips_root: Path) -> dict[str, Any]:
+    """仅读取缓存，不请求网络。离线核验时输出到独立临时目录。"""
     t0 = time.perf_counter()
-    aishell_index = fetch_aishell1_speakers(raw_root)
-    nav_clips_map = fetch_navigation_tts_clips(raw_root)
+    aishell_index = json.loads((raw_root / "aishell1_index.json").read_text(encoding="utf-8"))
+    nav_clips_map = cached_navigation(raw_root)
 
     # 解码缓存（加速重复访问的导航底音）
     decoded_nav_cache: dict[Path, np.ndarray] = {}
@@ -500,7 +512,7 @@ def build_public_dataset(raw_root: Path, data_dir: Path, clips_root: Path) -> di
                 spk_id = spk["speaker_id"]
                 role = spk["role"]
                 wav_paths = spk["wav_paths"]
-                # 每 4 条归入一个独立录音会话（第 1 组 4 条用于司机注册，后续会话用于独立探测）
+                # 每四句一组便于注册与探测，不代表真实录音会话。源文件指纹独立于分组。
                 for u_idx, rel_path in enumerate(wav_paths):
                     sess_idx = u_idx // 4 + 1
                     rec_id = f"REC-{split.upper()}-{spk_id}-S{sess_idx:02d}"
@@ -533,6 +545,7 @@ def build_public_dataset(raw_root: Path, data_dir: Path, clips_root: Path) -> di
                             start_sec=0.0,
                             end_sec=3.0,
                             sha256=sha,
+                            source_sha256=hashlib.sha256(src_wav.read_bytes()).hexdigest(),
                         )
                     )
                     # 仅非注册会话（sess_idx >= 2）进入多段行程和测速候选
@@ -567,7 +580,9 @@ def build_public_dataset(raw_root: Path, data_dir: Path, clips_root: Path) -> di
                     seg_pcm, role="nav_tts", snr_db=snr_db, hard_case=hard_case, rng=rng
                 )
 
-                rec_id = f"REC-{split.upper()}-{voice_id}-N{(n_idx // 4) + 1:03d}"
+                # 相同底音反复加噪后仍然属于同一个原始录音组。
+                source_hash = hashlib.sha256(base_path.read_bytes()).hexdigest()
+                rec_id = f"NAV-{source_hash}"
                 seg_id = f"SEG-{seg_counter + 1:05d}"
                 rel_clip = Path(split) / f"{seg_id}.wav"
                 sha = _write_wav_16k(clips_root / rel_clip, mixed_pcm)
@@ -587,6 +602,7 @@ def build_public_dataset(raw_root: Path, data_dir: Path, clips_root: Path) -> di
                         start_sec=0.0,
                         end_sec=3.0,
                         sha256=sha,
+                        source_sha256=source_hash,
                     )
                 )
                 if split == "test":
@@ -644,10 +660,10 @@ def build_public_dataset(raw_root: Path, data_dir: Path, clips_root: Path) -> di
     for t_idx in range(20):
         drv_id = driver_ids[t_idx % len(driver_ids)]
         drv_pool = test_driver_clips[drv_id]
-        _, _, drv_raw = drv_pool[(t_idx // len(driver_ids)) % len(drv_pool)]
-        _, nav1_id, nav1_raw = test_nav_clips[(t_idx * 2) % len(test_nav_clips)]
-        _, nav2_id, nav2_raw = test_nav_clips[(t_idx * 2 + 1) % len(test_nav_clips)]
-        _, psg_id, psg_raw = test_passenger_clips[t_idx % len(test_passenger_clips)]
+        drv_seg, _, drv_raw = drv_pool[(t_idx // len(driver_ids)) % len(drv_pool)]
+        nav1_seg, nav1_id, nav1_raw = test_nav_clips[(t_idx * 2) % len(test_nav_clips)]
+        nav2_seg, nav2_id, nav2_raw = test_nav_clips[(t_idx * 2 + 1) % len(test_nav_clips)]
+        psg_seg, psg_id, psg_raw = test_passenger_clips[t_idx % len(test_passenger_clips)]
 
         trip_len = 16 * SAMPLE_RATE
         snr_db = float(rng.uniform(10.0, 16.0))
@@ -655,13 +671,13 @@ def build_public_dataset(raw_root: Path, data_dir: Path, clips_root: Path) -> di
 
         # 4 个清晰间隔的真实语音事件（每段 2.4 秒，间隔 1.3 秒静音让 Silero VAD 清晰切分）
         event_defs = [
-            (0.6, 3.0, drv_id, "driver", 1, drv_raw),
-            (4.3, 6.7, nav1_id, "nav_tts", 0, nav1_raw),
-            (8.0, 10.4, psg_id, "passenger", 1, psg_raw),
-            (11.7, 14.1, nav2_id, "nav_tts", 0, nav2_raw),
+            (0.6, 3.0, drv_id, "driver", 1, drv_raw, drv_seg),
+            (4.3, 6.7, nav1_id, "nav_tts", 0, nav1_raw, nav1_seg),
+            (8.0, 10.4, psg_id, "passenger", 1, psg_raw, psg_seg),
+            (11.7, 14.1, nav2_id, "nav_tts", 0, nav2_raw, nav2_seg),
         ]
         gt_intervals: list[dict[str, Any]] = []
-        for s_sec, e_sec, spk_id, role, is_nat, raw_clip in event_defs:
+        for s_sec, e_sec, spk_id, role, is_nat, raw_clip, segment_id in event_defs:
             seg_len = int(round((e_sec - s_sec) * SAMPLE_RATE))
             seg_clean = _trim_or_pad_speech(raw_clip, seg_len, rng)
             # 仅施加信道特征（不叠加双倍噪声，因为整条行程已含统一车厢底噪）
@@ -673,6 +689,7 @@ def build_public_dataset(raw_root: Path, data_dir: Path, clips_root: Path) -> di
             gt_intervals.append(
                 {
                     "start_sec": s_sec,
+                    "segment_id": segment_id,
                     "end_sec": e_sec,
                     "speaker_id": spk_id,
                     "speaker_role": role,

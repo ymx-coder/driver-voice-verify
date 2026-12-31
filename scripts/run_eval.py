@@ -1,8 +1,9 @@
-"""在独立输出目录运行合成语料评测；始终报告固定阈值和校准阈值两组结果。"""
+"""独立评测文件语料或合成样本，同时报告固定阈值与校准阈值。"""
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
 import tempfile
@@ -44,6 +45,33 @@ from driver_voice_verify.verification import (  # noqa: E402
     DriverVoiceVerificationPipeline,
     VoiceTemplateStore,
 )
+
+
+def corpus_info(data_dir: Path, segments: list) -> dict[str, Any]:
+    """音频路径只用来读文件，不能据此推断数据来自公开数据集。"""
+    labeled = (data_dir / "segments.jsonl").is_file()
+    if not labeled:
+        return {"kind": "synthetic"}
+    summary = data_dir / "dataset_summary.json"
+    info = json.loads(summary.read_text(encoding="utf-8")) if summary.is_file() else {}
+    source = info.get("data_source", {})
+    speakers = {s.speaker_id for s in segments if s.is_natural_speech}
+    voices = {s.speaker_id for s in segments if not s.is_natural_speech}
+    public = (
+        isinstance(source, dict)
+        and "AISHELL-1" in str(source.get("natural_speech"))
+        and "Microsoft Edge" in str(source.get("navigation_broadcast"))
+        and info.get("integrity", {}).get("total_segments") == len(segments)
+        and speakers
+        and voices
+        and all(name.startswith("AISHELL_") for name in speakers)
+        and all(name.startswith("NAV_") for name in voices)
+    )
+    return {
+        "kind": "aishell_tts" if public else "file",
+        "speakers": len(speakers),
+        "navigation_voices": len(voices),
+    }
 
 
 def run_all_evaluations(
@@ -128,7 +156,7 @@ def run_all_evaluations(
             store=VoiceTemplateStore(Path(tmp) / "enrollment.sqlite3"),
             use_calibrated_thresholds=mode == "calibrated",
         )
-        enroll_test_drivers(
+        enrollment = enroll_test_drivers(
             pipeline, manifest, segments, features, audio_root=resolved_audio_root
         )
         trips = eval_end_to_end_vad_trips(pipeline, manifest["mixed_vad_eval_trips"])
@@ -138,15 +166,39 @@ def run_all_evaluations(
     if (vad.mode, campp.mode) != adapters:
         raise RuntimeError("评测期间模型发生降级，结果已作废。")
 
-    is_public_audio = resolved_audio_root is not None
+    corpus = corpus_info(settings.data_dir, segments)
+    inputs = [
+        ckpt,
+        ckpt.with_name("train_summary.json"),
+        settings.data_dir / "sample_wavs_manifest.json",
+    ]
+    inputs.extend(
+        settings.data_dir / name
+        for name in (
+            "dataset_summary.json",
+            "segments.jsonl",
+            "features.npy",
+            "segments_5973.jsonl",
+            "features_5973.npy",
+        )
+    )
+    fingerprints = {}
+    for path in inputs:
+        if path.is_file():
+            with path.open("rb") as handle:
+                fingerprints[path.name] = hashlib.file_digest(handle, "sha256").hexdigest()
     metrics: dict[str, Any] = {
         "project": "driver-voice-verify",
         "evaluated_at_utc": started.isoformat(),
-        "verification_mode": (
-            "public_audio_onnx"
-            if (pretrained and is_public_audio)
-            else ("synthetic_onnx" if pretrained else "synthetic_partial_or_local")
-        ),
+        "corpus": corpus,
+        "input_sha256": fingerprints,
+        "trip_and_benchmark_enrollment": enrollment,
+        "verification_mode": {
+            "aishell_tts": "public_audio",
+            "file": "file_audio",
+            "synthetic": "synthetic",
+        }[corpus["kind"]]
+        + ("_onnx" if pretrained else "_partial_or_local"),
         "runtime": {
             "vad_mode": vad.mode,
             "campp_mode": campp.mode,

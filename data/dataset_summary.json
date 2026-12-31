@@ -1,9 +1,9 @@
 {
   "generated_at_utc": "2026-12-31T07:22:19.894860+00:00",
   "data_source": {
-    "natural_speech": "shenyunhang/AISHELL-1 (Apache-2.0, 120 real Mandarin Chinese speakers, 16kHz mono WAV)",
+    "natural_speech": "AISHELL-1 Mandarin reading, 120 speakers assigned simulated driver/passenger roles",
     "navigation_broadcast": "Microsoft Edge Neural TTS (14 distinct Chinese neural voices, strictly split across train/val/cal/test)",
-    "cabin_noise": "Matched-SNR (6-18 dB) identical road+engine+HVAC cabin background noise across all classes (zero SNR shortcut)",
+    "cabin_noise": "Simulated road, engine and HVAC background noise at 6–18 dB SNR for both classes",
     "audio_root": "D:\\workspace\\driver-voice\\public_audio_clips"
   },
   "generation_seconds": 291.36,
@@ -22,13 +22,16 @@
       "test": 21
     },
     "recordings_per_split": {
-      "train": 1793,
-      "val": 264,
-      "cal": 264,
-      "test": 452
+      "train": 683,
+      "val": 152,
+      "cal": 165,
+      "test": 213
     },
     "speaker_leakage_pairs": 0,
-    "recording_leakage_pairs": 0
+    "recording_leakage_pairs": 0,
+    "source_hashes_verified": 4049,
+    "source_cross_split_count": 0
   },
-  "sample_wavs_count": 120
+  "sample_wavs_count": 120,
+  "source_replay_at_utc": "2026-12-31T08:15:25.309927+00:00"
 }
