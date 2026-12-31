@@ -72,7 +72,7 @@ def _mel_to_hz(mel: np.ndarray) -> np.ndarray:
     return 700.0 * (10.0 ** (mel / 2595.0) - 1.0)
 
 
-@lru_cache(maxsize=8)
+@lru_cache(maxsize=8, typed=True)
 def build_mel_filterbank(
     sample_rate: int = 16000,
     n_fft: int = 512,
@@ -200,7 +200,8 @@ def spec_augment(
 ) -> torch.Tensor:
     """仅用于训练集的 SpecAugment（频率遮蔽 + 时间遮蔽 + 轻微高斯扰动）。
 
-    输入形状支持 (1, F, T) 或 (F, T)。参数非法时明确报错，不静默跳过增强。
+    输入形状支持 (1, F, T) 或 (F, T) 的实数浮点张量，输出须为有限值。
+    参数非法时明确报错，不静默跳过增强。
     """
     for _name, _value in (
         ("num_freq_masks", num_freq_masks),
@@ -214,8 +215,14 @@ def spec_augment(
         raise ValueError(f"noise_std 必须为非负有限值，收到 {noise_std!r}。")
     if not math.isfinite(float(noise_std)) or float(noise_std) < 0.0:
         raise ValueError(f"noise_std 必须为非负有限值，收到 {noise_std!r}。")
-    if not isinstance(spec, torch.Tensor) or spec.ndim not in (2, 3):
+    if (
+        not isinstance(spec, torch.Tensor)
+        or spec.ndim not in (2, 3)
+        or (spec.ndim == 3 and spec.shape[0] != 1)
+    ):
         raise ValueError("spec 必须为形状 (F, T) 或 (1, F, T) 的 Tensor。")
+    if not spec.is_floating_point():
+        raise ValueError("spec 必须为实数浮点 Tensor。")
     if spec.numel() == 0 or not torch.isfinite(spec).all():
         raise ValueError("spec 不能为空且须全部为有限值。")
     out = spec.clone()
@@ -249,4 +256,6 @@ def spec_augment(
             else:
                 out[:, t0 : t0 + width] = 0.0
 
+    if not torch.isfinite(out).all():
+        raise ValueError("增强后的 spec 必须全部为有限值。")
     return out

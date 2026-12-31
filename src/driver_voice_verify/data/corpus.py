@@ -108,26 +108,33 @@ def load_dataset(data_dir: Path) -> tuple[list[SegmentMetadata], np.ndarray]:
     if labeled:
         _verify_no_overlapping_spans(segments)  # type: ignore[arg-type]
     features = np.load(features_path, mmap_mode="r", allow_pickle=False)
-    if features.ndim != 3 or features.shape != (
-        len(segments),
-        EXPECTED_MEL_BANDS,
-        EXPECTED_FRAMES,
-    ):
-        raise ValueError(
-            f"特征矩阵形状必须为 ({len(segments)}, {EXPECTED_MEL_BANDS}, {EXPECTED_FRAMES})，"
-            f"实际为 {features.shape}。"
-        )
-    if not np.issubdtype(features.dtype, np.floating):
-        raise ValueError(f"特征矩阵必须为浮点类型，实际为 {features.dtype}。")
-    # 按块检查全量有限值，避免一次性将大 memmap 全部载入内存，同时拒绝任意 NaN/Inf
-    chunk_size = 256
-    for start in range(0, len(segments), chunk_size):
-        block = features[start : start + chunk_size]
-        if not np.isfinite(block).all():
-            raise ValueError(f"特征矩阵自第 {start} 行起包含 NaN 或 Inf 非有限值。")
-    _verify_no_cross_split_duplicate_feature_rows(segments, features)
-    if {s.split for s in segments} != {"train", "val", "cal", "test"}:
-        raise ValueError("数据集缺少 train、val、cal 或 test 分组。")
+    try:
+        if features.ndim != 3 or features.shape != (
+            len(segments),
+            EXPECTED_MEL_BANDS,
+            EXPECTED_FRAMES,
+        ):
+            raise ValueError(
+                f"特征矩阵形状必须为 ({len(segments)}, {EXPECTED_MEL_BANDS}, {EXPECTED_FRAMES})，"
+                f"实际为 {features.shape}。"
+            )
+        if not np.issubdtype(features.dtype, np.floating):
+            raise ValueError(f"特征矩阵必须为浮点类型，实际为 {features.dtype}。")
+        # 按块检查全量有限值，避免一次性将大 memmap 全部载入内存，同时拒绝任意 NaN/Inf
+        chunk_size = 256
+        for start in range(0, len(segments), chunk_size):
+            if not np.isfinite(features[start : start + chunk_size]).all():
+                raise ValueError(f"特征矩阵自第 {start} 行起包含 NaN 或 Inf 非有限值。")
+        _verify_no_cross_split_duplicate_feature_rows(segments, features)
+        if {s.split for s in segments} != {"train", "val", "cal", "test"}:
+            raise ValueError("数据集缺少 train、val、cal 或 test 分组。")
+    except BaseException:
+        # No mapping was returned to the caller. Release it even if the
+        # validation exception is kept alive by logging or retry handling.
+        if isinstance(features, np.memmap):
+            features._mmap.close()
+        del features
+        raise
     return segments, features
 
 

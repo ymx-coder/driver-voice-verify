@@ -248,10 +248,15 @@ class TripReviews:
 
     def _connect(self) -> sqlite3.Connection:
         db = sqlite3.connect(self.path, timeout=5.0)
-        db.execute("PRAGMA journal_mode=WAL")
-        db.execute("PRAGMA busy_timeout=5000")
-        db.execute("PRAGMA secure_delete=ON")
-        _tighten_db_permissions(self.path)
+        try:
+            db.execute("PRAGMA journal_mode=WAL")
+            db.execute("PRAGMA busy_timeout=5000")
+            db.execute("PRAGMA secure_delete=ON")
+            _tighten_db_permissions(self.path)
+        except BaseException:
+            # The caller cannot close a connection that never reached it.
+            db.close()
+            raise
         return db
 
     @staticmethod
@@ -277,46 +282,52 @@ class TripReviews:
     def pending(self, limit: int, offset: int = 0) -> tuple[list[dict], int]:
         """分页查询待复核队列，返回 (当前页行程摘要列表, 待复核总数)。
 
-        COUNT 与分页在同一读事务快照内完成（bug 49）；offset 钳制上界，
+        有效记录计数与分页在同一读事务快照内完成（bug 49）；offset 钳制上界，
         超大值不再触发 SQLite int64 溢出（bug 46）；损坏行跳过并隔离（bug 30）。
         """
         safe_limit = max(1, min(int(limit), 200))
         safe_offset = max(0, min(int(offset), _MAX_PAGE_OFFSET))
-        corrupt_ids: list[str] = []
         with closing(self._connect()) as db:
             db.execute("BEGIN")
+            items: list[dict] = []
+            total = 0
+            found_corrupt = False
             try:
-                total = int(
-                    db.execute(
-                        "SELECT COUNT(*) FROM trip_reviews "
-                        "WHERE state IN ('pending','awaiting_recheck')"
-                    ).fetchone()[0]
-                )
                 rows = db.execute(
                     """SELECT trip_id, details FROM trip_reviews
                        WHERE state IN ('pending','awaiting_recheck')
-                       ORDER BY created_at,trip_id LIMIT ? OFFSET ?""",
-                    (safe_limit, safe_offset),
-                ).fetchall()
-            finally:
-                db.execute("ROLLBACK")
-            items: list[dict] = []
-            for trip_id, details_raw in rows:
-                case = _parse_case(details_raw, trip_id)
-                if case is None:
-                    corrupt_ids.append(trip_id)
-                    continue
-                items.append({k: v for k, v in case.items() if k not in {"history", "segments"}})
-            if corrupt_ids:
-                # 快照外隔离损坏行，后续 total 不再包含它们。
+                       ORDER BY created_at,trip_id"""
+                )
+                for trip_id, details_raw in rows:
+                    case = _parse_case(details_raw, trip_id)
+                    if case is None:
+                        if not found_corrupt:
+                            # Keep quarantine bookkeeping bounded in Python.
+                            db.execute(
+                                "CREATE TEMP TABLE pending_corrupt_ids (trip_id TEXT PRIMARY KEY)"
+                            )
+                            found_corrupt = True
+                        db.execute(
+                            "INSERT INTO pending_corrupt_ids VALUES (?)", (trip_id,)
+                        )
+                        continue
+                    if safe_offset <= total < safe_offset + safe_limit:
+                        items.append(
+                            {k: v for k, v in case.items() if k not in {"history", "segments"}}
+                        )
+                    total += 1
+                db.commit()
+            except BaseException:
+                db.rollback()
+                raise
+            if found_corrupt:
                 with db:
                     db.execute("BEGIN IMMEDIATE")
-                    db.executemany(
-                        "UPDATE trip_reviews SET state='quarantined' WHERE trip_id=? "
-                        "AND state IN ('pending','awaiting_recheck')",
-                        [(trip_id,) for trip_id in corrupt_ids],
+                    db.execute(
+                        "UPDATE trip_reviews SET state='quarantined' "
+                        "WHERE state IN ('pending','awaiting_recheck') "
+                        "AND trip_id IN (SELECT trip_id FROM pending_corrupt_ids)"
                     )
-                total = max(0, total - len(corrupt_ids))
             return items, total
 
     def open(

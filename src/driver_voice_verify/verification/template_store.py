@@ -579,35 +579,34 @@ class VoiceTemplateStore:
         """
         safe_limit = max(1, min(int(limit), 200))
         safe_offset = max(0, min(int(offset), _MAX_PAGE_OFFSET))
+        tickets: list[ReviewTicket] = []
+        total = 0
         with closing(self._connect()) as conn:
             conn.execute("BEGIN")
             try:
                 if status:
-                    total = int(
-                        conn.execute(
-                            "SELECT COUNT(*) FROM review_tickets WHERE status = ?", (status,)
-                        ).fetchone()[0]
-                    )
                     rows = conn.execute(
                         "SELECT * FROM review_tickets WHERE status = ? "
-                        "ORDER BY created_at ASC, rowid ASC LIMIT ? OFFSET ?",
-                        (status, safe_limit, safe_offset),
-                    ).fetchall()
+                        "ORDER BY created_at ASC, rowid ASC",
+                        (status,),
+                    )
                 else:
-                    total = int(conn.execute("SELECT COUNT(*) FROM review_tickets").fetchone()[0])
                     rows = conn.execute(
-                        "SELECT * FROM review_tickets "
-                        "ORDER BY created_at ASC, rowid ASC LIMIT ? OFFSET ?",
-                        (safe_limit, safe_offset),
-                    ).fetchall()
+                        "SELECT * FROM review_tickets ORDER BY created_at ASC, rowid ASC"
+                    )
+                # Validate before applying pagination so total and offset count
+                # the same visible rows. Stream the scan and retain only the page.
+                for row in rows:
+                    try:
+                        ticket = ReviewTicket(**dict(row))
+                    except ValidationError:
+                        logger.warning("跳过损坏的复核工单行 ticket_id=%s", row["ticket_id"])
+                        continue
+                    if safe_offset <= total < safe_offset + safe_limit:
+                        tickets.append(ticket)
+                    total += 1
             finally:
                 conn.execute("ROLLBACK")
-        tickets: list[ReviewTicket] = []
-        for row in rows:
-            try:
-                tickets.append(ReviewTicket(**dict(row)))
-            except ValidationError:
-                logger.warning("跳过损坏的复核工单行 ticket_id=%s", row["ticket_id"])
         return tickets, total
 
     def list_review_tickets(

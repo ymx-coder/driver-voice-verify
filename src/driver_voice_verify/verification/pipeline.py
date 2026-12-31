@@ -169,7 +169,7 @@ class DriverVoiceVerificationPipeline:
         """统一证据窗口：长片段过滤器与声纹都看中心 segment_seconds，时间戳如实标注该范围。"""
         target_samples = int(self.settings.sample_rate * self.settings.segment_seconds)
         if len(wav) <= target_samples:
-            return wav, start_sec, end_sec
+            return wav, start_sec, start_sec + len(wav) / self.settings.sample_rate
         offset = (len(wav) - target_samples) // 2
         evidence_start = start_sec + offset / self.settings.sample_rate
         evidence_end = evidence_start + target_samples / self.settings.sample_rate
