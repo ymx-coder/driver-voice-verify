@@ -104,7 +104,7 @@ async def test_async_api_auth_encryption_and_delete(tmp_path: Path) -> None:
                 "SELECT embedding_json FROM driver_templates WHERE driver_id = 'DRV-SEC-01'"
             ).fetchone()[0]
             conn.close()
-            assert str(stored_val).startswith("ENCv2:")
+            assert str(stored_val).startswith("ENCv3:")
 
             # 并发两次异步核验请求
             r1, r2 = await asyncio.gather(

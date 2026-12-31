@@ -124,6 +124,8 @@ let queueOffset = 0;
 let queueLimit = 50;
 let queueTotal = 0;
 let queueHasMore = false;
+let queueLoadSeq = 0;
+let queueLoadController = null;
 
 function escapeHtml(text) {
   return String(text ?? "")
@@ -171,21 +173,53 @@ if (typeof fetch === "function") {
   }).catch(() => {});
 }
 
+function clearCaseSelection(message) {
+  currentCase = null;
+  activeTripId = null;
+  setActionButtonsDisabled(true);
+  const ev = document.getElementById("evidenceRef");
+  const rf = document.getElementById("referralRef");
+  if (ev) ev.value = "";
+  if (rf) rf.value = "";
+  if (message) document.getElementById("caseDetail").textContent = message;
+}
+
 function headers(extra = {}) {
   const tok = document.getElementById("reviewerToken").value.trim();
   return tok ? {"Authorization": "Bearer " + tok, ...extra} : {...extra};
 }
 
 async function loadQueue(offset = queueOffset) {
+  const seq = ++queueLoadSeq;
+  if (queueLoadController) queueLoadController.abort();
+  queueLoadController = typeof AbortController === "function" ? new AbortController() : null;
   const targetOffset = Math.max(0, Number(offset) || 0);
-  const res = await fetch(
-    `/api/v1/trip-reviews?limit=${encodeURIComponent(queueLimit)}&offset=${encodeURIComponent(targetOffset)}`,
-    {headers: headers()}
-  );
-  const data = await res.json();
   const list = document.getElementById("queueList");
+  let res, data;
+  try {
+    const options = {headers: headers()};
+    if (queueLoadController) options.signal = queueLoadController.signal;
+    res = await fetch(
+      `/api/v1/trip-reviews?limit=${encodeURIComponent(queueLimit)}&offset=${encodeURIComponent(targetOffset)}`,
+      options
+    );
+    data = await res.json();
+  } catch (err) {
+    if ((err && err.name === "AbortError") || seq !== queueLoadSeq) return;
+    document.getElementById("queueStatus").textContent = `队列加载失败: ${err ? err.message : "网络错误"}`;
+    list.textContent = "队列加载失败，旧数据已失效，请重试。";
+    queueTotal = 0; queueHasMore = false;
+    updatePagerUI(0);
+    clearCaseSelection("队列加载失败，请重新加载后选择行程。");
+    return;
+  }
+  if (seq !== queueLoadSeq) return;
   if (!res.ok) {
     document.getElementById("queueStatus").textContent = `HTTP ${res.status}: ${data.detail || data.message || "鉴权失败"}`;
+    list.textContent = "无权查看队列，请检查复核员凭据。";
+    queueTotal = 0; queueHasMore = false;
+    updatePagerUI(0);
+    clearCaseSelection("鉴权失败，旧案卷已清空。");
     return;
   }
   const totalHeader = res.headers && typeof res.headers.get === "function" ? res.headers.get("X-Total-Count") : null;
@@ -203,6 +237,7 @@ async function loadQueue(offset = queueOffset) {
   updatePagerUI(data.length);
   if (!data.length) {
     list.textContent = "当前没有待复核行程。";
+    clearCaseSelection("当前没有待复核行程。");
     return;
   }
   list.innerHTML = data.map(item => {
@@ -229,11 +264,13 @@ function nextPage() {
   return Promise.resolve();
 }
 
+function fmtSec(v) {
+  const n = Number(v);
+  return Number.isFinite(n) ? n.toFixed(2) : "-";
+}
+
 function renderCase(c) {
-  currentCase = c;
-  activeTripId = c.trip_id;
-  setActionButtonsDisabled(!isActionableCase(c));
-  const segs = (c.segments || []).map(s => `  [${s.start_sec.toFixed(2)}s - ${s.end_sec.toFixed(2)}s] -> ${s.decision}`);
+  const segs = (c.segments || []).map(s => `  [${fmtSec(s.start_sec)}s - ${fmtSec(s.end_sec)}s] -> ${s.decision}`);
   const hist = (c.history || []).map(h => `  v${h.version} ${h.from_state} -> ${h.to_state} (${h.action}, ref=${h.evidence_ref}${h.referral_ref ? ", referral=" + h.referral_ref : ""}, by=${h.actor})`);
   document.getElementById("caseDetail").textContent = [
     `行程号: ${c.trip_id} | 司机: ${c.driver_id} | 状态: ${c.state} (v${c.version})`,
@@ -247,6 +284,9 @@ function renderCase(c) {
     "--- 复核流转历史 ---",
     ...(hist.length ? hist : ["  尚未提交复核动作"])
   ].join("\n");
+  currentCase = c;
+  activeTripId = c.trip_id;
+  setActionButtonsDisabled(!isActionableCase(c));
 }
 
 async function loadCase(tripId) {
@@ -259,6 +299,8 @@ async function loadCase(tripId) {
   // 切换行程时立即清空旧案卷并禁用动作按钮，防止加载中或失败时误操作旧单
   currentCase = null;
   setActionButtonsDisabled(true);
+  document.getElementById("evidenceRef").value = "";
+  document.getElementById("referralRef").value = "";
   document.getElementById("caseDetail").textContent = `正在加载行程 ${tripId} ...`;
 
   try {
@@ -315,7 +357,10 @@ async function submitAction(action, evidenceType) {
     const stillSelected = activeTripId === targetTripId;
     if (!res.ok) {
       const msg = `[HTTP ${res.status}] ${data.message || data.detail || JSON.stringify(data)}`;
-      if (stillSelected) {
+      if (stillSelected && res.status === 409) {
+        document.getElementById("actionNotice").textContent = `行程 ${targetTripId} 已被更新（409），正在刷新案卷：${msg}`;
+        await loadCase(targetTripId);
+      } else if (stillSelected) {
         document.getElementById("caseDetail").textContent = msg;
         if (currentCase && currentCase.trip_id === targetTripId) {
           setActionButtonsDisabled(!isActionableCase(currentCase));
@@ -332,7 +377,12 @@ async function submitAction(action, evidenceType) {
       // 用户在等待响应期间已切换到新行程，绝不用旧单响应覆盖当前选中行程
       document.getElementById("actionNotice").textContent = `后台行程 ${targetTripId} 已更新为 ${data.state}，已刷新队列`;
     }
-    await loadQueue(queueOffset);
+    try {
+      await loadQueue(queueOffset);
+    } catch (queueErr) {
+      document.getElementById("actionNotice").textContent =
+        `行程 ${targetTripId} 已提交成功，但队列刷新失败，请手动重新加载队列。`;
+    }
   } catch (err) {
     if (activeTripId === targetTripId) {
       document.getElementById("caseDetail").textContent = `提交失败: ${err ? err.message : "网络错误"}`;

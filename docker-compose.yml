@@ -9,17 +9,21 @@ services:
       REVIEWER_API_TOKEN: ${REVIEWER_API_TOKEN:-}
       REVIEWER_ID: ${REVIEWER_ID:-demo-reviewer}
       TEMPLATE_ENCRYPTION_KEY: ${TEMPLATE_ENCRYPTION_KEY:-}
-      VAD_MODE: onnx
-      SILERO_VAD_ONNX_PATH: /models/silero_vad.onnx
-      CAMPP_MODE: onnx
-      CAMPP_ONNX_PATH: /models/campp.onnx
-      REVIEW_LLM_MODE: mock
+      VAD_MODE: ${VAD_MODE:-onnx}
+      SILERO_VAD_ONNX_PATH: ${SILERO_VAD_ONNX_PATH:-/models/silero_vad.onnx}
+      CAMPP_MODE: ${CAMPP_MODE:-onnx}
+      CAMPP_ONNX_PATH: ${CAMPP_ONNX_PATH:-/models/campp.onnx}
+      REVIEW_LLM_MODE: ${REVIEW_LLM_MODE:-mock}
       THRESHOLD_MODE: ${THRESHOLD_MODE:-calibrated}
       CALIBRATION_THRESHOLDS_PATH: /app/checkpoints/calibration_thresholds.json
-      VERIFY_REJECT_THRESHOLD: "0.38"
-      VERIFY_ACCEPT_THRESHOLD: "0.62"
+      VERIFY_REJECT_THRESHOLD: ${VERIFY_REJECT_THRESHOLD:-0.38}
+      VERIFY_ACCEPT_THRESHOLD: ${VERIFY_ACCEPT_THRESHOLD:-0.62}
       INFERENCE_CONCURRENCY: ${INFERENCE_CONCURRENCY:-2}
-      STORE_DB_PATH: /app/data/voice_pretrained.sqlite3
+      STORE_DB_PATH: ${STORE_DB_PATH:-/app/data/voice_pretrained.sqlite3}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      FILTER_THRESHOLD: ${FILTER_THRESHOLD:-}
+      REVIEW_LLM_URL: ${REVIEW_LLM_URL:-}
+      CAMPP_ENDPOINT_URL: ${CAMPP_ENDPOINT_URL:-}
     volumes:
       - type: bind
         source: ${VOICE_MODEL_DIR:?Run prepare_models.py and set VOICE_MODEL_DIR}

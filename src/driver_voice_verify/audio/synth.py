@@ -7,11 +7,23 @@
 
 from __future__ import annotations
 
+import math
 import wave
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+
+VALID_SPEAKER_ROLES: frozenset[str] = frozenset({"driver", "passenger", "nav_tts"})
+
+
+def _validate_role(role: object) -> str:
+    if role not in VALID_SPEAKER_ROLES:
+        raise ValueError(
+            f"role 必须为 {sorted(VALID_SPEAKER_ROLES)} 之一，收到 {role!r}；"
+            "拼写错误不会再静默走自然语音分支。"
+        )
+    return str(role)
 
 
 @dataclass(frozen=True)
@@ -30,6 +42,7 @@ class SpeakerAcousticProfile:
 
 def build_speaker_profile(speaker_id: str, role: str, seed: int) -> SpeakerAcousticProfile:
     """基于固定种子为每位说话人或导航音色生成可复现的声道参数。"""
+    _validate_role(role)
     rng = np.random.default_rng(seed)
     if role == "nav_tts":
         f0 = float(rng.uniform(135.0, 230.0))
@@ -80,10 +93,29 @@ def synthesize_segment_waveform(
     hard_case: bool = False,
 ) -> np.ndarray:
     """合成带车厢路噪、信道重叠与难例混淆的单条 16kHz 语音/导航播报波形。"""
+    _validate_role(profile.role)
+    if isinstance(sample_rate, bool) or not isinstance(sample_rate, (int, np.integer)):
+        raise ValueError("sample_rate 必须为正整数。")
     if sample_rate <= 0:
         raise ValueError("sample_rate 必须为正整数。")
     if not np.isfinite(duration_sec) or duration_sec <= 0.0:
         raise ValueError("duration_sec 必须为正有限值。")
+    if isinstance(snr_db, bool) or not isinstance(snr_db, (int, float, np.floating)):
+        raise ValueError(f"snr_db 必须为有限值，收到 {snr_db!r}。")
+    if not math.isfinite(float(snr_db)):
+        raise ValueError(f"snr_db 必须为有限值，收到 {snr_db!r}；NaN 不会再被吞成下限值。")
+    profile_numbers = (
+        profile.f0_hz,
+        profile.spectral_tilt,
+        profile.syllable_rate_hz,
+        profile.pitch_variation,
+        *profile.formants_hz,
+        *profile.bandwidths_hz,
+    )
+    if not all(math.isfinite(float(v)) for v in profile_numbers):
+        raise ValueError("说话人档案数值参数必须全部为有限值。")
+    if profile.f0_hz <= 0 or profile.syllable_rate_hz <= 0:
+        raise ValueError("说话人档案 f0_hz 与 syllable_rate_hz 必须为正值。")
     n_samples = int(round(sample_rate * duration_sec))
     if n_samples < 1:
         raise ValueError("采样点数 n_samples 必须至少为 1。")
@@ -122,7 +154,11 @@ def synthesize_segment_waveform(
             jitter,
         )
         envelope = (
-            (0.48 + 0.52 * np.maximum(0.0, np.sin(2.0 * np.pi * cadence * t + float(rng.uniform(0, 3.14)))))
+            (
+                0.48
+                + 0.52
+                * np.maximum(0.0, np.sin(2.0 * np.pi * cadence * t + float(rng.uniform(0, 3.14))))
+            )
             * mod_env
         ).astype(np.float32)
     else:
@@ -156,7 +192,9 @@ def synthesize_segment_waveform(
             1.0 / (1.0 + (freqs / high_cut) ** 5)
         )
         res_gain = float(rng.uniform(0.05, 0.16) if hard_case else rng.uniform(0.18, 0.34))
-        box_res = 1.0 + res_gain * np.exp(-0.5 * ((freqs - float(rng.uniform(1200, 1650))) / 280.0) ** 2)
+        box_res = 1.0 + res_gain * np.exp(
+            -0.5 * ((freqs - float(rng.uniform(1200, 1650))) / 280.0) ** 2
+        )
         transfer *= (band * box_res).astype(np.float32)
     else:
         # 难例模拟蓝牙免提/低端车机麦克风窄带，与导航扬声器频响发生重叠
@@ -205,15 +243,25 @@ def synthesize_segment_waveform(
 
 def write_wav_pcm16(path: Path, waveform: np.ndarray, sample_rate: int = 16000) -> None:
     """将一维单声道 float32 [-1, 1] 波形写入标准 16-bit 单声道 WAV 文件。"""
-    arr = np.asarray(waveform, dtype=np.float32)
+    raw = np.asarray(waveform)
+    if raw.dtype.kind not in "f":
+        raise ValueError(
+            f"write_wav_pcm16 仅接受浮点 [-1, 1] 波形，收到 dtype={raw.dtype}；"
+            "整型 PCM 须先归一化。"
+        )
+    arr = raw.astype(np.float32)
     if arr.ndim != 1:
         raise ValueError(
             f"write_wav_pcm16 仅接受一维单声道波形，收到 {arr.ndim} 维数组 (shape={arr.shape})。"
         )
+    if isinstance(sample_rate, bool) or not isinstance(sample_rate, (int, np.integer)):
+        raise ValueError("sample_rate 必须为正整数。")
     if sample_rate <= 0:
         raise ValueError("sample_rate 必须为正整数。")
-    if not np.isfinite(arr).all():
-        raise ValueError("波形包含 NaN 或 Inf 非有限值，无法写入 WAV。")
+    if len(arr) == 0 or not np.isfinite(arr).all():
+        raise ValueError("波形为空或包含 NaN 或 Inf 非有限值，无法写入 WAV。")
+    if float(np.max(np.abs(arr))) > 1.001:
+        raise ValueError("波形幅度超出 [-1, 1]，拒绝静默削波写入；请先归一化。")
     path.parent.mkdir(parents=True, exist_ok=True)
     clipped = np.clip(arr, -1.0, 1.0)
     pcm16 = (clipped * 32767.0).astype("<i2")

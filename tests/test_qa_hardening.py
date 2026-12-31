@@ -114,6 +114,18 @@ def test_wheel_packages_static_index_html_and_pyproject_optional_deps(tmp_path: 
     assert "public-data" in pyproject_text and "edge-tts" in pyproject_text
     assert 'driver_voice_verify = ["api/static/*.html"]' in pyproject_text
 
+    # 在隔离副本中构建，避免陈旧 build/ 产物掩盖 package-data 损坏（第98条）
+    import shutil as _shutil
+
+    src_copy = tmp_path / "src_copy"
+    _shutil.copytree(
+        PROJECT_ROOT,
+        src_copy,
+        ignore=_shutil.ignore_patterns(
+            "build", "dist", ".venv*", ".git", "__pycache__", "*.egg-info",
+            "data", "reports", "checkpoints",
+        ),
+    )
     wheel_dir = tmp_path / "wheelhouse"
     wheel_dir.mkdir()
     proc = subprocess.run(
@@ -126,7 +138,7 @@ def test_wheel_packages_static_index_html_and_pyproject_optional_deps(tmp_path: 
             "--no-build-isolation",
             "-w",
             str(wheel_dir),
-            str(PROJECT_ROOT),
+            str(src_copy),
         ],
         capture_output=True,
         text=True,
@@ -207,13 +219,13 @@ def test_generate_speech_samples_leaves_no_partial_files_on_failure(
 
     out_dir = tmp_path / "speech_out"
     monkeypatch.setattr(generate_speech_samples.shutil, "which", lambda _: "powershell.exe")
-    monkeypatch.setattr(generate_speech_samples.os, "name", "nt")
+    monkeypatch.setattr(generate_speech_samples, "os", SimpleNamespace(name="nt"))
 
     def _fake_run(_cmd, *, cwd, **_kwargs):
         # 写入两条相同非零 PCM，触发重复音频异常
         pcm = b"\x01\x00" * (generate_speech_samples.RATE * 3)
-        (Path(cwd) / "zh-reference.pcm").write_bytes(pcm)
-        (Path(cwd) / "zh-001.pcm").write_bytes(pcm)
+        (type(tmp_path)(cwd) / "zh-reference.pcm").write_bytes(pcm)
+        (type(tmp_path)(cwd) / "zh-001.pcm").write_bytes(pcm)
 
     monkeypatch.setattr(generate_speech_samples.subprocess, "run", _fake_run)
     with pytest.raises(ValueError, match="相同的 3 秒音频"):
@@ -297,8 +309,10 @@ def test_run_eval_calibration_update_gating(
                 "false_rejects": 0,
             },
         }
+        import copy as _copy
+
         test = {
-            **cal,
+            **_copy.deepcopy(cal),
             "split": "test",
             "applied_calibrated_thresholds": cal["calibrated_operating_point"],
         }
@@ -368,6 +382,12 @@ def test_run_eval_calibration_update_gating(
         output_dir=tmp_path / "out_unmet", threshold_mode="calibrated", save_calibration=True
     )
     assert metrics["calibration_checkpoint_updated"] is False
+    # 真实落盘：输出目录应有 metrics/report 文件且可解析（第100条）
+    out_files = list((tmp_path / "out_unmet").rglob("*"))
+    assert any(p.is_file() for p in out_files), "run_eval 未落盘任何文件"
+    json_files = [p for p in out_files if p.suffix == ".json" and p.is_file()]
+    for jf in json_files:
+        json.loads(jf.read_text(encoding="utf-8"))
     # targets_met=False 时原有校准阈值文件不得被覆盖
     assert json.loads(orig_cal.read_text(encoding="utf-8")) == {"sentinel": "original"}
 
@@ -755,8 +775,8 @@ def test_offline_vad_preserves_336s_tail_and_production_blocks_energy_vad() -> N
     prod_cfg = Settings(
         _env_file=None,
         app_env="production",
-        api_auth_token="A" * 32,
-        template_encryption_key="B" * 32,
+        api_auth_token="A9x!q2Wz9#Lm4$vN8@pR3&sT6*uY1^c",
+        template_encryption_key="B7x!q2Wz9#Lm4$vN8@pR3&sT6*uY1^c",
         vad_mode="mock",
     )
     with pytest.raises(ModelLoadError, match="生产环境禁止降级"):
@@ -790,15 +810,18 @@ def test_campp_and_review_llm_isolation_and_recovery(monkeypatch: pytest.MonkeyP
     assert mode_fb == "local_mock_fallback" and enc_fb == m1.encoder_id
 
     unit_emb = [1.0] + [0.0] * 191
-    resp_ok = MagicMock()
-    resp_ok.raise_for_status.return_value = None
-    resp_ok.json.return_value = {"embedding": unit_emb}
-    monkeypatch.setattr("httpx.Client.post", lambda *a, **kw: resp_ok)
+    monkeypatch.setattr(
+        "driver_voice_verify.adapters.camplusplus.post_json_limited",
+        lambda *a, **kw: {"embedding": unit_emb},
+    )
     _, mode_ok, enc_ok = ep.extract_embedding_with_meta(mel)
     assert mode_ok == "campp_endpoint" and enc_ok.startswith("campp_endpoint:")
 
     # 锁定远程坐标系后如果远程再次失败，必须报错阻止跨坐标系混算
-    monkeypatch.setattr("httpx.Client.post", MagicMock(side_effect=RuntimeError("network down")))
+    monkeypatch.setattr(
+        "driver_voice_verify.adapters.camplusplus.post_json_limited",
+        MagicMock(side_effect=RuntimeError("network down")),
+    )
     with pytest.raises(ModelLoadError, match="禁止在同一实例中切换"):
         ep.extract_embedding_with_meta(mel)
 
@@ -812,14 +835,13 @@ def test_campp_and_review_llm_isolation_and_recovery(monkeypatch: pytest.MonkeyP
     )
     captured_payloads: list[dict] = []
 
-    def _post_empty(_self, _url, *, json, **_kw):
-        captured_payloads.append(json)
-        r = MagicMock()
-        r.raise_for_status.return_value = None
-        r.json.return_value = {"choices": [{"message": {"content": "   "}}]}
-        return r
+    def _post_empty(_url, *, payload, **_kw):
+        captured_payloads.append(payload)
+        return {"choices": [{"message": {"content": "   "}}]}
 
-    monkeypatch.setattr("httpx.Client.post", _post_empty)
+    monkeypatch.setattr(
+        "driver_voice_verify.adapters.review_llm.post_json_limited", _post_empty
+    )
     note1, src1 = llm.generate_review_note_with_source(
         driver_id="D1",
         cosine_similarity=0.5,
@@ -830,13 +852,12 @@ def test_campp_and_review_llm_isolation_and_recovery(monkeypatch: pytest.MonkeyP
     assert src1 == "mock_fallback" and "严禁自动更新声纹模板" in note1
     assert captured_payloads[0]["max_tokens"] == 120
 
-    def _post_long(_self, _url, **_kw):
-        r = MagicMock()
-        r.raise_for_status.return_value = None
-        r.json.return_value = {"choices": [{"message": {"content": "人工复核要点" * 30}}]}
-        return r
+    def _post_long(_url, **_kw):
+        return {"choices": [{"message": {"content": "人工复核要点" * 30}}]}
 
-    monkeypatch.setattr("httpx.Client.post", _post_long)
+    monkeypatch.setattr(
+        "driver_voice_verify.adapters.review_llm.post_json_limited", _post_long
+    )
     note2, src2 = llm.generate_review_note_with_source(
         driver_id="D1",
         cosine_similarity=0.5,
@@ -1298,7 +1319,7 @@ def test_template_store_encv2_aad_v1_compat_plaintext_reject_and_delete(tmp_path
         cipher_a = conn.execute(
             "SELECT embedding_json FROM driver_templates WHERE driver_id = 'DRV-A'"
         ).fetchone()[0]
-        assert str(cipher_a).startswith("ENCv2:")
+        assert str(cipher_a).startswith("ENCv3:")
         conn.execute(
             "UPDATE driver_templates SET embedding_json = ? WHERE driver_id = 'DRV-B'",
             (cipher_a,),
@@ -1431,7 +1452,7 @@ def test_trip_review_summarize_keys_global_ref_uniqueness_and_api_hardening(tmp_
 
     cfg = Settings(
         _env_file=None,
-        api_auth_token="api-secret-token-1234567890",
+        api_auth_token="A9x!q2Wz9#Lm4$vN8@pR3&sT6*uY1^c",
         reviewer_api_token="rev-secret-token-1234567890",
         reviewer_id="rev-team",
         store_db_path=db,
@@ -1451,8 +1472,8 @@ def test_trip_review_summarize_keys_global_ref_uniqueness_and_api_hardening(tmp_
     )
     app = create_app(settings=cfg, pipeline=pipe)
     with TestClient(app) as client:
-        api_hdr = {"Authorization": f"Bearer {cfg.api_auth_token}"}
-        rev_hdr = {"Authorization": f"Bearer {cfg.reviewer_api_token}"}
+        api_hdr = {"Authorization": "Bearer " + cfg.api_auth_token.get_secret_value()}
+        rev_hdr = {"Authorization": "Bearer " + cfg.reviewer_api_token.get_secret_value()}
 
         # Low #60：原始 HTTP 字节流中的非 ASCII Bearer Token 必须返回 401/403 而非 500
         req_api = client.build_request("DELETE", "/api/v1/drivers/DRV-1")
@@ -1535,7 +1556,8 @@ def test_trip_review_summarize_keys_global_ref_uniqueness_and_api_hardening(tmp_
 def test_web_console_js_race_conditions_and_pagination_via_node() -> None:
     """QA-003, QA-004, QA-009, QA-032：通过真实 Node 运行 index.html 脚本验证前端竞态与分页。"""
     node_bin = shutil.which("node")
-    assert node_bin is not None, "测试环境需要 node 可执行文件验证前端脚本"
+    if node_bin is None:
+        pytest.skip("无 node 可执行文件，跳过前端脚本验证（第99条）")
     html = (PROJECT_ROOT / "src" / "driver_voice_verify" / "api" / "static" / "index.html").read_text(
         encoding="utf-8"
     )

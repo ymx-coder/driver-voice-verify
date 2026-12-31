@@ -5,10 +5,30 @@
 
 from __future__ import annotations
 
+import os
+import tempfile
+import threading
+import weakref
 from pathlib import Path
+from typing import Self
 
 import torch
 import torch.nn as nn
+
+# 每实例一把可重入锁（弱引用登记，不进 state_dict/pickle/deepcopy 路径）：
+# mode 切换（train/eval）与前向互斥，并发 predict 不会一线程恢复 train()
+# 另一线程正在前向。RLock 允许 predict 内部嵌套 eval()/forward()。
+_LOCKS: weakref.WeakKeyDictionary[nn.Module, threading.RLock] = weakref.WeakKeyDictionary()
+_LOCKS_GUARD = threading.Lock()
+
+
+def _model_lock(model: nn.Module) -> threading.RLock:
+    with _LOCKS_GUARD:
+        lock = _LOCKS.get(model)
+        if lock is None:
+            lock = threading.RLock()
+            _LOCKS[model] = lock
+        return lock
 
 
 class ResidualBlock2D(nn.Module):
@@ -101,7 +121,15 @@ class TinyAudioCNN(nn.Module):
         self.dropout = nn.Dropout(p=dropout)
         self.classifier = nn.Linear(c4, num_classes)
 
+    def train(self, mode: bool = True) -> Self:
+        with _model_lock(self):
+            return super().train(mode)
+
     def forward(self, x: torch.Tensor) -> torch.Tensor:
+        with _model_lock(self):
+            return self._forward_locked(x)
+
+    def _forward_locked(self, x: torch.Tensor) -> torch.Tensor:
         h = self.stem(x)
         h = self.stage1(h)
         h = self.stage2(h)
@@ -113,17 +141,21 @@ class TinyAudioCNN(nn.Module):
 
     @torch.no_grad()
     def predict_natural_speech_prob(self, log_mel_tensor: torch.Tensor) -> torch.Tensor:
-        """返回每个片段属于自然对话（class=1）的概率；推理期自动屏蔽 Dropout 干扰并恢复原状态。"""
-        was_training = self.training
-        if was_training:
-            self.eval()
-        try:
-            logits = self.forward(log_mel_tensor)
-            probs = torch.softmax(logits, dim=-1)
-            return probs[:, 1]
-        finally:
+        """返回每个片段属于自然对话（class=1）的概率；推理期自动屏蔽 Dropout 干扰并恢复原状态。
+
+        全程持锁：mode 切换与前向对并发线程原子可见。
+        """
+        with _model_lock(self):
+            was_training = self.training
             if was_training:
-                self.train()
+                self.eval()
+            try:
+                logits = self.forward(log_mel_tensor)
+                probs = torch.softmax(logits, dim=-1)
+                return probs[:, 1]
+            finally:
+                if was_training:
+                    self.train()
 
 
 def count_residual_blocks(model: nn.Module) -> int:
@@ -137,8 +169,33 @@ def count_parameters(model: nn.Module, *, trainable_only: bool = True) -> int:
 
 
 def save_fp32_checkpoint(model: TinyAudioCNN, path: Path) -> float:
-    """以纯 FP32 权重保存 state_dict，并返回磁盘文件大小（MB，十进制 10^6 字节）。"""
+    """以 FP32 权重保存 state_dict，并返回磁盘文件大小（MB，十进制 10^6 字节）。
+
+    原子写：先写同目录临时文件并 fsync，再 os.replace 覆盖目标，崩溃不会
+    留下损坏的半成品 checkpoint。整型/布尔 buffer（如 BN 的
+    num_batches_tracked）保留原 dtype，只把浮点张量转 FP32。
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
-    fp32_state = {k: v.detach().cpu().float() for k, v in model.state_dict().items()}
-    torch.save(fp32_state, path)
+    fp32_state: dict[str, torch.Tensor] = {}
+    for key, value in model.state_dict().items():
+        tensor = value.detach().cpu()
+        if tensor.is_floating_point():
+            if not torch.isfinite(tensor).all():
+                raise ValueError(f"权重 {key} 包含 NaN/Inf，拒绝保存损坏的 checkpoint。")
+            tensor = tensor.float()
+        fp32_state[key] = tensor.clone()
+    tmp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="wb", dir=path.parent, prefix=f".{path.name}.", suffix=".tmp", delete=False
+        ) as tmp:
+            tmp_path = Path(tmp.name)
+            torch.save(fp32_state, tmp)
+            tmp.flush()
+            os.fsync(tmp.fileno())
+        os.replace(tmp_path, path)
+        tmp_path = None
+    finally:
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
     return path.stat().st_size / 1_000_000.0

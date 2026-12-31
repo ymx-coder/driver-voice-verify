@@ -34,6 +34,11 @@ class ThresholdEvalResult:
     diff_manual_review_rate_pct: float = 0.0
     passenger_far_at_accept_pct: float | None = None
     other_driver_far_at_accept_pct: float | None = None
+    # 实际参与评测的 split（由调用方按真实数据传入），保存阈值时据此核验，
+    # 而不是只信任 save 的 source_split 参数自报。
+    source_split: str | None = None
+    # 标定口径：真值自然语音配对、未经过播报过滤器；部署链路 FAR 须另行计算。
+    calibration_scope: str = "ground_truth_natural_speech_pairs_unfiltered"
 
 
 def _score_arrays(scores: np.ndarray, labels: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -73,6 +78,7 @@ def evaluate_dual_thresholds(
     reject_threshold: float = 0.38,
     accept_threshold: float = 0.62,
     imposter_roles: Sequence[str] | None = None,
+    source_split: str | None = None,
 ) -> ThresholdEvalResult:
     """在指定集合（校准集或独立测试集）上评估 EER 与双阈值策略表现，含同/异人复核与分角色 FAR。"""
     _check_thresholds(reject_threshold, accept_threshold)
@@ -128,6 +134,7 @@ def evaluate_dual_thresholds(
         diff_manual_review_rate_pct=round(diff_review_rate, 3),
         passenger_far_at_accept_pct=passenger_far,
         other_driver_far_at_accept_pct=other_driver_far,
+        source_split=source_split,
     )
 
 
@@ -171,11 +178,26 @@ def save_calibrated_thresholds(
     cal_eval: ThresholdEvalResult,
     source_split: str = "cal",
     encoder_id: str | None = None,
+    actual_splits: Sequence[str] | None = None,
 ) -> None:
-    """使用同目录临时文件 + 校验 + os.replace 原子持久化校准双阈值。"""
+    """使用同目录临时文件 + 校验 + os.replace 原子持久化校准双阈值。
+
+    阈值必须绑定具体编码器。来源 split 的实际证据来自 cal_eval.source_split
+    或 actual_splits（参与标定的每条片段的真实 split，生产路径必须传入）：
+    任一给出时必须全为 cal；证据缺失时在产物中显式标注未核验，不冒充已核验。
+    """
     _check_thresholds(reject_threshold, accept_threshold)
     if source_split != "cal":
         raise ValueError("仅允许用 cal 校准集生成阈值文件。")
+    if not encoder_id:
+        raise ValueError("保存校准阈值必须绑定 encoder_id，拒绝无编码器绑定的阈值文件。")
+    evidence: list[str] = []
+    if cal_eval.source_split is not None:
+        evidence.append(cal_eval.source_split)
+    if actual_splits is not None:
+        evidence.extend(actual_splits)
+    if any(split != "cal" for split in evidence):
+        raise ValueError("阈值实际标定数据包含 cal 以外的 split，拒绝保存。")
     if (reject_threshold, accept_threshold) != (
         cal_eval.reject_threshold,
         cal_eval.accept_threshold,
@@ -186,6 +208,13 @@ def save_calibrated_thresholds(
     payload = {
         "source_split": source_split,
         "encoder_id": encoder_id,
+        "calibration_scope": cal_eval.calibration_scope,
+        "source_split_evidence_verified": bool(evidence),
+        "calibration_scope_note": (
+            "阈值在真值自然语音配对上标定，未经过 TinyAudioCNN 播报过滤；"
+            "calibration_far_at_accept_pct 不是部署链路（过滤后）FAR，"
+            "部署口径见评测报告的 filtered_conditional 指标。"
+        ),
         "reject_threshold": round(float(reject_threshold), 4),
         "accept_threshold": round(float(accept_threshold), 4),
         "calibration_far_at_accept_pct": cal_eval.far_at_accept_pct,
@@ -230,23 +259,22 @@ def load_calibrated_thresholds(
     """加载校准集生成的双阈值文件；不存在时返回 None。"""
     if not Path(path).exists():
         return None
+    if not encoder_id:
+        raise ValueError("加载校准阈值必须指定当前 encoder_id，拒绝无绑定加载。")
     data = json.loads(Path(path).read_text(encoding="utf-8"))
     if data.get("source_split") != "cal":
         raise ValueError("阈值文件未标明来源为 cal 校准集。")
-    # 旧文件来自本地演示编码器，不能无条件套用到另一套向量空间。
     saved_encoder = data.get("encoder_id")
-    if (
-        encoder_id
-        and saved_encoder != encoder_id
-        and not (saved_encoder is None and encoder_id.startswith("local_mock:"))
-    ):
+    if not saved_encoder:
+        raise ValueError("阈值文件未绑定 encoder_id，拒绝套用到任何编码器（含 local_mock）。")
+    if saved_encoder != encoder_id:
         raise ValueError("阈值与当前声纹编码器不匹配，请对当前模型重新校准。")
     reject, accept = float(data["reject_threshold"]), float(data["accept_threshold"])
     _check_thresholds(reject, accept)
     return reject, accept
 
 
-def build_driver_verification_pairs_with_roles(
+def _build_pairs_core(
     embeddings: np.ndarray,
     speaker_ids: list[str],
     speaker_roles: list[str],
@@ -287,12 +315,12 @@ def build_driver_verification_pairs_with_roles(
     templates: dict[str, np.ndarray] = {}
     probe_indices_by_spk: dict[str, list[int]] = {}
 
-    # 同一录音或同一源底音切出/重编码的副本均不可同时进入注册池与探测池。
-    enrollment_recordings = (
-        {recording_ids[by_speaker[d][0]] for d in drivers} if recording_ids else set()
-    )
+    # 隔离按目标司机逐个判定：探测片段只因与“目标司机本人”的注册录音/源底音
+    # 相同而排除。其他司机注册场次中的乘客片段仍是合法冒充者样本，不得全局
+    # 删除，否则同场乘客冒充被系统性剔除、FAR 偏乐观。
     enrolled_by_driver: dict[str, list[int]] = {}
-    enrollment_sources: set[str] = set()
+    enrollment_recordings_by_driver: dict[str, set[str]] = {}
+    enrollment_sources_by_driver: dict[str, set[str]] = {}
     for drv in drivers:
         idxs = by_speaker[drv]
         if recording_ids:
@@ -303,27 +331,35 @@ def build_driver_verification_pairs_with_roles(
             n_enroll = min(enroll_utts_per_driver, max(1, len(idxs) // 4))
             enrolled = idxs[:n_enroll]
         enrolled_by_driver[drv] = enrolled
-        if source_sha256s is not None:
-            for i in enrolled:
-                src_hash = source_sha256s[i]
-                if src_hash:
-                    enrollment_sources.add(src_hash)
+        enrollment_recordings_by_driver[drv] = (
+            {recording_ids[i] for i in enrolled} if recording_ids else set()
+        )
+        enrollment_sources_by_driver[drv] = (
+            {source_sha256s[i] for i in enrolled if source_sha256s[i]}
+            if source_sha256s is not None
+            else set()
+        )
 
-    def _is_excluded_probe(idx: int) -> bool:
-        if recording_ids and recording_ids[idx] in enrollment_recordings:
+    def _excluded_for_target(idx: int, target_driver: str) -> bool:
+        if recording_ids and recording_ids[idx] in enrollment_recordings_by_driver[target_driver]:
             return True
         if source_sha256s is not None:
             src_hash = source_sha256s[idx]
-            if src_hash and src_hash in enrollment_sources:
+            if src_hash and src_hash in enrollment_sources_by_driver[target_driver]:
                 return True
         return False
 
     enrolled_count = 0
+    # 每位司机作为说话人时的基础探测池：本人非注册片段（且与本人注册隔离）；
+    # 乘客基础池为全部片段。面向具体目标司机时再按该目标的注册隔离过滤。
+    base_probes_by_spk: dict[str, list[int]] = {}
     for drv in drivers:
         idxs = by_speaker[drv]
         enrolled = enrolled_by_driver[drv]
         enrolled_set = set(enrolled)
-        probes = [i for i in idxs if i not in enrolled_set and not _is_excluded_probe(i)]
+        probes = [
+            i for i in idxs if i not in enrolled_set and not _excluded_for_target(i, drv)
+        ]
         if not probes:
             raise ValueError(f"司机 {drv} 没有独立探测片段。")
         enrolled_count += len(enrolled)
@@ -334,23 +370,29 @@ def build_driver_verification_pairs_with_roles(
             raise ValueError("注册向量相互抵消，无法构造模板。")
         centroid /= norm
         templates[drv] = centroid.astype(np.float32)
-        probe_indices_by_spk[drv] = probes
+        base_probes_by_spk[drv] = probes
 
     for spk, role in role_by_speaker.items():
         if role == "passenger":
-            probe_indices_by_spk[spk] = [
-                i for i in by_speaker[spk] if not _is_excluded_probe(i)
-            ]
+            base_probes_by_spk[spk] = list(by_speaker[spk])
+
+    # probe_indices_by_spk 保留为基础池（供 meta 计数）；实际配对在下方按目标过滤。
+    probe_indices_by_spk = base_probes_by_spk
+    enrollment_recordings = set().union(*enrollment_recordings_by_driver.values()) if drivers else set()
 
     scores: list[float] = []
     labels: list[int] = []
     pair_roles: list[str] = []
     passenger_imposter_pairs = 0
     other_driver_imposter_pairs = 0
+    used_probe_indices: set[int] = set()
+    pair_probe_indices: list[int] = []
 
     for drv, tmpl in templates.items():
         # 同人样本对：该司机未参与注册的其余片段
         for idx in probe_indices_by_spk[drv]:
+            used_probe_indices.add(idx)
+            pair_probe_indices.append(idx)
             scores.append(float(np.dot(embeddings[idx], tmpl)))
             labels.append(1)
             pair_roles.append("driver")
@@ -362,6 +404,10 @@ def build_driver_verification_pairs_with_roles(
             other_role = role_by_speaker[other_spk]
             is_psg = other_role == "passenger"
             for idx in p_idxs:
+                if _excluded_for_target(idx, drv):
+                    continue
+                used_probe_indices.add(idx)
+                pair_probe_indices.append(idx)
                 scores.append(float(np.dot(embeddings[idx], tmpl)))
                 labels.append(0)
                 pair_roles.append(other_role)
@@ -379,7 +425,7 @@ def build_driver_verification_pairs_with_roles(
         "drivers_count": len(drivers),
         "enrollment_segments": enrolled_count,
         "enrollment_recordings": len(enrollment_recordings),
-        "probe_segments": sum(map(len, probe_indices_by_spk.values())),
+        "probe_segments": len(used_probe_indices),
         "same_pairs": same_pairs,
         "diff_pairs": diff_pairs,
         "passenger_imposter_pairs": passenger_imposter_pairs,
@@ -390,6 +436,48 @@ def build_driver_verification_pairs_with_roles(
         np.asarray(labels, dtype=np.int32),
         meta,
         pair_roles,
+        pair_probe_indices,
+    )
+
+
+def build_driver_verification_pairs_with_roles(
+    embeddings: np.ndarray,
+    speaker_ids: list[str],
+    speaker_roles: list[str],
+    *,
+    enroll_utts_per_driver: int = 4,
+    recording_ids: list[str] | None = None,
+    source_sha256s: Sequence[str | None] | None = None,
+) -> tuple[np.ndarray, np.ndarray, dict[str, int], list[str]]:
+    """构造核验样本对并返回每对的冒充者/同人角色（见 _build_pairs_core 隔离规则）。"""
+    scores, labels, meta, pair_roles, _ = _build_pairs_core(
+        embeddings,
+        speaker_ids,
+        speaker_roles,
+        enroll_utts_per_driver=enroll_utts_per_driver,
+        recording_ids=recording_ids,
+        source_sha256s=source_sha256s,
+    )
+    return scores, labels, meta, pair_roles
+
+
+def build_driver_verification_pairs_detailed(
+    embeddings: np.ndarray,
+    speaker_ids: list[str],
+    speaker_roles: list[str],
+    *,
+    enroll_utts_per_driver: int = 4,
+    recording_ids: list[str] | None = None,
+    source_sha256s: Sequence[str | None] | None = None,
+) -> tuple[np.ndarray, np.ndarray, dict[str, int], list[str], list[int]]:
+    """同上，并返回每对探测片段在输入数组中的下标，供过滤后条件指标计算。"""
+    return _build_pairs_core(
+        embeddings,
+        speaker_ids,
+        speaker_roles,
+        enroll_utts_per_driver=enroll_utts_per_driver,
+        recording_ids=recording_ids,
+        source_sha256s=source_sha256s,
     )
 
 

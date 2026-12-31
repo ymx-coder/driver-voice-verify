@@ -1,8 +1,8 @@
-.PHONY: install lint test data public-data train eval serve docker-up docker-down
+.PHONY: install lint test check data public-data train eval all serve docker-up docker-down
 
 PYTHON ?= python
 DATA_DIR ?= data/synthetic
-OUTPUT_DIR ?= reports/run-$(shell $(PYTHON) -c "from datetime import datetime, timezone; print(datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ'))")
+OUTPUT_DIR ?= reports/run-$(shell $(PYTHON) -c "from datetime import datetime, timezone; print(datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ'))")
 
 install:
 	$(PYTHON) -m pip install -e ".[dev]"
@@ -12,6 +12,8 @@ lint:
 
 test:
 	pytest -q
+
+check: lint test
 
 data:
 	$(PYTHON) scripts/generate_dataset.py --output-dir "$(DATA_DIR)"

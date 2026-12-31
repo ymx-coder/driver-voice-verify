@@ -1,5 +1,7 @@
 """本机演示服务验收。使用公开测试集模拟角色，不发送真实订单或身份信息。"""
 
+import atexit
+import contextlib
 import json
 import os
 import uuid
@@ -27,7 +29,10 @@ def main():
         if row["split"] == "test" and row["speaker_id"] == trip["target_driver_id"]
     ]
     probe_ids = {ev["segment_id"] for ev in trip["ground_truth_intervals"]}
-    template = [row for row in test if row["recording_id"] == test[0]["recording_id"]][:4]
+    probe_recordings = {row["recording_id"] for row in rows if row["segment_id"] in probe_ids}
+    # 模板必须来自与探测行程不同的录音，避免同录音断言偏乐观
+    template = [row for row in test if row["recording_id"] not in probe_recordings][:4]
+    assert len(template) == 4, "no cross-recording template segments available"
     assert all(row["segment_id"] not in probe_ids for row in template)
 
     def upload(path):
@@ -36,6 +41,11 @@ def main():
     audio = {"file": upload(DATA / trip["path"])}
     report = {"checked_at": datetime.now(UTC).isoformat(), "port": port, "trip": trip["trip_id"]}
     with httpx.Client(base_url=f"http://127.0.0.1:{port}", timeout=35, trust_env=False) as c:
+        def _cleanup():
+            with contextlib.suppress(Exception):
+                c.request("DELETE", "/api/v1/drivers/" + driver, headers=agent)
+
+        atexit.register(_cleanup)
 
         def call(method, path, status=200, headers=agent, **kwargs):
             res = c.request(method, path, headers=headers, **kwargs)
@@ -74,8 +84,15 @@ def main():
         call("POST", path, 409, data=payload, files=audio)
         detail = path + "/" + payload["trip_id"]
         call("GET", detail, 403)
-        backlog = call("GET", path, headers=reviewer)
-        assert any(r["trip_id"] == payload["trip_id"] for r in backlog)
+        found = False
+        offset = 0
+        while not found:
+            page = call("GET", f"{path}?limit=50&offset={offset}", headers=reviewer)
+            found = any(r["trip_id"] == payload["trip_id"] for r in page)
+            if len(page) < 50:
+                break
+            offset += 50
+        assert found, "created trip not found in pending queue pages"
 
         def act(url, status=200, **kwargs):
             return call("POST", url + "/actions", status, headers=reviewer, json=kwargs)

@@ -33,17 +33,37 @@ from driver_voice_verify.data import build_grouped_5973_dataset, verify_no_leaka
 from driver_voice_verify.data.corpus import restore_waveform  # noqa: E402
 
 
-def _check_output_dir_conflict(output_dir: Path) -> None:
-    """生成前校验目标目录无标注/公开语料文件，防止与合成数据集混写冲突。"""
+def _check_output_dir_conflict(output_dir: Path, *, force: bool = False) -> None:
+    """生成前校验目标目录：含标注/公开语料或无关文件时拒绝整目录替换。
+
+    发布是整目录切换，误传 --output-dir 指向含重要文件的目录会把它们一并删掉；
+    因此只要目录里存在本工具不生成的文件就拒绝，除非显式 force=True。
+    """
     if not output_dir.exists():
         return
     if not output_dir.is_dir():
         raise FileExistsError(f"目标输出路径已存在且不是目录: {output_dir}")
     conflicts = [name for name in ("segments.jsonl", "features.npy") if (output_dir / name).exists()]
-    if conflicts:
+    if conflicts and not force:
         raise FileExistsError(
             f"目标目录 {output_dir} 包含人工标注或公开语料数据（{', '.join(conflicts)}），"
             "禁止混写合成数据集，请指定独立目录（例如 data/synthetic）。"
+        )
+    # 本工具自己生成的全部条目；目标目录含此集合之外的任何条目即视为无关文件。
+    own_entries = {
+        "segments_5973.jsonl",
+        "features_5973.npy",
+        "speakers.json",
+        "sample_wavs_manifest.json",
+        "dataset_summary.json",
+        "sample_wavs",
+    }
+    foreign = sorted(entry.name for entry in output_dir.iterdir() if entry.name not in own_entries)
+    if foreign and not force:
+        raise FileExistsError(
+            f"目标目录 {output_dir} 包含非本工具生成的文件（{', '.join(foreign[:10])}"
+            f"{' 等' if len(foreign) > 10 else ''}），整目录替换会删除它们，已拒绝。"
+            "请指定空目录/独立目录，或确认无误后加 --force。"
         )
 
 
@@ -66,10 +86,12 @@ def _atomic_publish_dir(staging_dir: Path, target_dir: Path, backup_root: Path) 
         raise
 
 
-def generate_dataset(output_dir: Path, *, master_seed: int = 202603) -> dict[str, object]:
+def generate_dataset(
+    output_dir: Path, *, master_seed: int = 202603, force: bool = False
+) -> dict[str, object]:
     t0 = time.perf_counter()
     output_dir = Path(output_dir)
-    _check_output_dir_conflict(output_dir)
+    _check_output_dir_conflict(output_dir, force=force)
     output_dir.parent.mkdir(parents=True, exist_ok=True)
 
     settings = get_settings()
@@ -262,8 +284,13 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="生成 5,973 片段网约车声纹与导航播报合成数据集")
     parser.add_argument("--output-dir", type=Path, default=PROJECT_ROOT / "data" / "synthetic")
     parser.add_argument("--seed", type=int, default=202603)
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="目标目录含非本工具文件时仍整目录替换（会删除其中全部文件，慎用）",
+    )
     args = parser.parse_args()
-    summary = generate_dataset(args.output_dir, master_seed=args.seed)
+    summary = generate_dataset(args.output_dir, master_seed=args.seed, force=args.force)
     print(json.dumps(summary, ensure_ascii=False, indent=2))
 
 

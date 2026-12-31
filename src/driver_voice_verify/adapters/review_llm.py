@@ -4,12 +4,41 @@ from __future__ import annotations
 
 import logging
 from abc import ABC, abstractmethod
+from typing import Any
 
-import httpx
-
-from driver_voice_verify.config import Settings
+from driver_voice_verify.adapters.camplusplus import (
+    post_json_limited,
+    validate_max_response_bytes,
+    validate_timeout_seconds,
+)
+from driver_voice_verify.config import Settings, secret_value
 
 logger = logging.getLogger("driver_voice_verify.adapters.review_llm")
+
+DEFAULT_MAX_RESPONSE_BYTES = 1_000_000
+
+
+def _extract_content_text(raw_content: Any) -> str:
+    """提取 OpenAI-compatible message.content 的文本。
+
+    content 可能是字符串，也可能是 parts 列表。非文本结构明确抛错走降级，
+    禁止 str() 把 Python repr 当复核说明入库。
+    """
+    if isinstance(raw_content, str):
+        return raw_content.strip()
+    if isinstance(raw_content, list):
+        parts: list[str] = []
+        for item in raw_content:
+            if isinstance(item, str):
+                parts.append(item)
+            elif isinstance(item, dict) and isinstance(item.get("text"), str):
+                parts.append(item["text"])
+            elif isinstance(item, dict) and item.get("type") in {"image_url", "input_audio"}:
+                continue
+            else:
+                raise ValueError(f"复核服务 content part 结构无法解析: {type(item).__name__}。")
+        return "".join(parts).strip()
+    raise ValueError(f"复核服务 content 类型无法解析: {type(raw_content).__name__}。")
 
 
 class ReviewLLMClient(ABC):
@@ -84,12 +113,21 @@ class OpenAICompatibleReviewLLMClient(ReviewLLMClient):
         timeout_seconds: float = 15.0,
         max_tokens: int = 160,
         max_chars: int = 300,
+        max_response_bytes: int = DEFAULT_MAX_RESPONSE_BYTES,
         fallback: MockReviewLLMClient | None = None,
     ) -> None:
+        if not isinstance(base_url, str) or not base_url.strip():
+            raise ValueError("base_url 必须为非空字符串。")
+        if not isinstance(model, str) or not model.strip():
+            raise ValueError("model 必须为非空字符串。")
+        for _name, _value in (("max_tokens", max_tokens), ("max_chars", max_chars)):
+            if isinstance(_value, bool) or not isinstance(_value, int) or _value <= 0:
+                raise ValueError(f"{_name} 必须为正整数，收到 {_value!r}。")
         self._base_url = base_url.rstrip("/")
         self._api_key = api_key
         self._model = model
-        self._timeout = timeout_seconds
+        self._timeout = validate_timeout_seconds(timeout_seconds)
+        self._max_response_bytes = validate_max_response_bytes(max_response_bytes)
         self._max_tokens = max(16, int(max_tokens))
         self._max_chars = max(40, int(max_chars))
         self._fallback = fallback or MockReviewLLMClient()
@@ -132,14 +170,22 @@ class OpenAICompatibleReviewLLMClient(ReviewLLMClient):
             ],
         }
         try:
-            with httpx.Client(timeout=self._timeout) as client:
-                resp = client.post(
-                    f"{self._base_url}/chat/completions", headers=headers, json=payload
-                )
-                resp.raise_for_status()
-                body = resp.json()
-            raw_content = body["choices"][0]["message"].get("content", "")
-            content = str(raw_content).strip() if raw_content is not None else ""
+            body = post_json_limited(
+                f"{self._base_url}/chat/completions",
+                headers=headers,
+                payload=payload,
+                timeout_seconds=self._timeout,
+                max_response_bytes=self._max_response_bytes,
+            )
+            if not isinstance(body, dict):
+                raise ValueError("复核服务响应不是 JSON 对象。")
+            choices = body.get("choices")
+            if not isinstance(choices, list) or not choices:
+                raise ValueError("复核服务响应缺少 choices。")
+            message = choices[0].get("message") if isinstance(choices[0], dict) else None
+            if not isinstance(message, dict) or "content" not in message:
+                raise ValueError("复核服务响应缺少 message.content。")
+            content = _extract_content_text(message["content"])
             if content:
                 self._last_mode = "openai_compatible"
                 return content[: self._max_chars], "openai_compatible"
@@ -180,12 +226,16 @@ def create_review_llm_client(settings: Settings) -> ReviewLLMClient:
     mock = MockReviewLLMClient()
     if settings.review_llm_mode == "mock":
         return mock
-    has_remote = bool(settings.review_llm_base_url.strip() and settings.review_llm_api_key.strip())
+    has_remote = bool(settings.review_llm_base_url.strip() and secret_value(settings.review_llm_api_key))
     if settings.review_llm_mode == "openai" or (settings.review_llm_mode == "auto" and has_remote):
         return OpenAICompatibleReviewLLMClient(
             base_url=settings.review_llm_base_url or "http://localhost:8000/v1",
-            api_key=settings.review_llm_api_key,
+            api_key=secret_value(settings.review_llm_api_key),
             model=settings.review_llm_model,
+            timeout_seconds=float(getattr(settings, "review_llm_timeout_seconds", 15.0)),
+            max_response_bytes=int(
+                getattr(settings, "review_llm_max_response_bytes", DEFAULT_MAX_RESPONSE_BYTES)
+            ),
             fallback=mock,
         )
     return mock

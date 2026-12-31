@@ -20,7 +20,9 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
 
 # CPU 镜像只使用 PyTorch 官方 CPU 轮子；通过断点续传避免弱网代理中断导致校验失败。
 ARG TORCH_VERSION=2.16.0
-RUN --mount=type=cache,target=/root/.cache/pip \
+# 可选：传入官方 wheel 的 sha256 后构建期强校验；未传时至少做 zip 完整性校验
+ARG TORCH_WHEEL_SHA256=""
+RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
     set -e; \
     WHL="torch-${TORCH_VERSION}%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl"; \
     LOCAL_WHL="/root/.cache/pip/torch-${TORCH_VERSION}+cpu-cp312-cp312-manylinux_2_28_x86_64.whl"; \
@@ -29,11 +31,13 @@ RUN --mount=type=cache,target=/root/.cache/pip \
         curl -fL -C - --retry 5 --retry-delay 2 --connect-timeout 20 -o "${LOCAL_WHL}" "${URL}" && break; \
         echo "Retrying torch wheel download ($i/10)..."; sleep 2; \
     done; \
+    if [ -n "${TORCH_WHEEL_SHA256}" ]; then echo "${TORCH_WHEEL_SHA256}  ${LOCAL_WHL}" | sha256sum -c -; fi; \
+    python -c "import zipfile,sys; z=zipfile.ZipFile(sys.argv[1]); bad=z.testzip(); sys.exit(1 if bad else 0)" "${LOCAL_WHL}"; \
     python -m pip install --no-deps "${LOCAL_WHL}"; \
-    python -m pip install --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple "torch==${TORCH_VERSION}+cpu"
+    python -m pip install --index-url https://download.pytorch.org/whl/cpu "torch==${TORCH_VERSION}+cpu" --no-deps
 
 COPY requirements.txt pyproject.toml ./
-RUN --mount=type=cache,target=/root/.cache/pip \
+RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
     python -m pip install -r requirements.txt || python -m pip install -r requirements.txt
 
 COPY src ./src
@@ -47,7 +51,7 @@ USER appuser
 
 EXPOSE 8090
 
-HEALTHCHECK --interval=15s --timeout=5s --start-period=15s --retries=3 \
+HEALTHCHECK --interval=15s --timeout=5s --start-period=120s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/healthz', timeout=3)"
 
 CMD ["uvicorn", "driver_voice_verify.api.app:app", "--app-dir", "src", "--host", "0.0.0.0", "--port", "8090"]

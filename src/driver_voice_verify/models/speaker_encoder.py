@@ -9,9 +9,28 @@
 
 from __future__ import annotations
 
+import threading
+import weakref
+from typing import Self
+
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+
+# 每实例一把可重入锁（弱引用登记，不进 state_dict/pickle/deepcopy 路径）：
+# raw_embedding 内部会临时切换 BatchNorm 的 train/eval，必须与并发前向和
+# 外部 mode 切换互斥，否则一线程恢复 train() 时另一线程正在前向。
+_LOCKS: weakref.WeakKeyDictionary[nn.Module, threading.RLock] = weakref.WeakKeyDictionary()
+_LOCKS_GUARD = threading.Lock()
+
+
+def _model_lock(model: nn.Module) -> threading.RLock:
+    with _LOCKS_GUARD:
+        lock = _LOCKS.get(model)
+        if lock is None:
+            lock = threading.RLock()
+            _LOCKS[model] = lock
+        return lock
 
 
 class ContextAwareMaskBlock(nn.Module):
@@ -76,8 +95,16 @@ class LightCAMPlusPlusEncoder(nn.Module):
         self.register_buffer("cohort_mean", torch.zeros(embedding_dim, dtype=torch.float32))
         self.register_buffer("whitening_matrix", torch.eye(embedding_dim, dtype=torch.float32))
 
+    def train(self, mode: bool = True) -> Self:
+        with _model_lock(self):
+            return super().train(mode)
+
     def raw_embedding(self, log_mel: torch.Tensor) -> torch.Tensor:
         """训练与白化统计共用一个前向过程，避免两处维护池化和投影逻辑。"""
+        with _model_lock(self):
+            return self._raw_embedding_locked(log_mel)
+
+    def _raw_embedding_locked(self, log_mel: torch.Tensor) -> torch.Tensor:
         x = log_mel.squeeze(1) if log_mel.ndim == 4 else log_mel
         single_temporal = self.training and x.shape[0] == 1 and x.shape[-1] == 1
         single_batch = self.training and x.shape[0] == 1
@@ -111,10 +138,11 @@ class LightCAMPlusPlusEncoder(nn.Module):
 
     def forward(self, log_mel: torch.Tensor) -> torch.Tensor:
         """输入 (B, 1, F, T) 或 (B, F, T)，输出 L2 归一化的声纹向量。"""
-        emb = self.raw_embedding(log_mel)
-        if not self.training:
-            emb = (emb - self.cohort_mean) @ self.whitening_matrix
-        return F.normalize(emb, p=2, dim=-1)
+        with _model_lock(self):
+            emb = self.raw_embedding(log_mel)
+            if not self.training:
+                emb = (emb - self.cohort_mean) @ self.whitening_matrix
+            return F.normalize(emb, p=2, dim=-1)
 
 
 class CosineMarginClassifier(nn.Module):

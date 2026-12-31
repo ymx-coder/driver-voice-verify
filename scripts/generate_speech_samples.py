@@ -161,6 +161,14 @@ def generate(output: Path, *, zh_voice: str, en_voice: str) -> None:
                         "voice": voice["name"],
                         "locale": voice["locale"],
                         "original_seconds": round(len(samples) / (RATE * 2), 4),
+                        # 延迟样本构成披露：截断/补静音会改变 VAD 与过滤的实际工作量，
+                        # 必须随清单记录，供 benchmark 报告引用，不得只报统一 3 秒。
+                        "truncated": len(samples) > size,
+                        "truncated_seconds": round(max(0, len(samples) - size) / (RATE * 2), 4),
+                        "padded_silence_seconds": round(
+                            max(0, size - len(samples)) / (RATE * 2), 4
+                        ),
+                        "retained_speech_seconds": round(min(len(samples), size) / (RATE * 2), 4),
                     }
                 )
         if len(manifest) != expected_total:
@@ -178,7 +186,12 @@ def generate(output: Path, *, zh_voice: str, en_voice: str) -> None:
                 raise FileExistsError("语音样本目录在发布前被外部写入，已中止。")
             output.rmdir()
         publish_dir.rename(output)
-    print(f"已生成 100 条 3 秒合成语音和 2 条独立注册样音，目录为 {output.resolve()}")
+    truncated = sum(1 for entry in manifest if entry["truncated"])
+    padded = sum(1 for entry in manifest if float(entry["padded_silence_seconds"]) > 0)
+    print(
+        f"已生成 100 条 3 秒合成语音和 2 条独立注册样音，目录为 {output.resolve()}；"
+        f"其中截断 {truncated} 条、尾部补静音 {padded} 条（逐条见 speech_manifest.json）。"
+    )
 
 
 def main() -> None:

@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import posixpath
+from collections import defaultdict
 from pathlib import Path
 
 import numpy as np
@@ -14,6 +17,74 @@ from driver_voice_verify.schemas import SegmentMetadata
 
 EXPECTED_MEL_BANDS = 64
 EXPECTED_FRAMES = 149
+
+
+def _normalized_path_key(path: str) -> str:
+    """归一化路径别名：反斜杠、./、重复斜杠与 a/../a 等写法视为同一文件。"""
+    normalized = posixpath.normpath(path.replace("\\", "/"))
+    return normalized.lstrip("./") if normalized.startswith("./") else normalized
+
+
+def _verify_no_overlapping_spans(segments: list[FileSegment]) -> None:
+    """拒绝同文件（含路径别名/同内容哈希）切片区间重叠跨集，以及完全重复切片。
+
+    end_sec=None 时以 start_sec+duration_sec 为等价终点，使 (0, None, dur=1)
+    与 (0, 1) 被识别为同一 span。同一文件内容以 sha256 归组，路径改名也无法绕过。
+    同源底音（source_sha256）跨集已由 verify_no_leakage 全量拒绝，此处不重复归组，
+    以免同集内同底音的多次混音副本被误报为重复切片。
+    """
+    by_file: dict[str, list[tuple[float, float, str, str]]] = defaultdict(list)
+    seen_exact: set[tuple[str, float, float]] = set()
+    for seg in segments:
+        start = float(seg.start_sec)
+        end = float(seg.end_sec) if seg.end_sec is not None else start + float(seg.duration_sec)
+        if end <= start:
+            raise ValueError(f"片段 {seg.segment_id} 切片区间无效 [{start}, {end}]。")
+        keys = {f"path:{_normalized_path_key(seg.path)}"}
+        if seg.sha256:
+            keys.add(f"sha256:{seg.sha256}")
+        for key in keys:
+            exact = (key, start, end)
+            if exact in seen_exact:
+                raise ValueError(
+                    f"检测到重复的音频切片位置 ({seg.path}, {seg.start_sec}, {seg.end_sec})。"
+                )
+            seen_exact.add(exact)
+            by_file[key].append((start, end, seg.split, seg.segment_id))
+    for key, spans in by_file.items():
+        splits_seen = {split for _, _, split, _ in spans}
+        if len(splits_seen) > 1:
+            raise ValueError(
+                f"同一源文件跨集复用（{key.split(':', 1)[0]} 归组）：{sorted(splits_seen)}。"
+            )
+    for spans in by_file.values():
+        # 按起点扫描，记录每个 split 已见的最大终点；与异 split 区间重叠即泄漏。
+        furthest: dict[str, tuple[float, str]] = {}
+        for start, end, split, seg_id in sorted(spans):
+            for other_split, (other_end, other_id) in furthest.items():
+                if other_split != split and start < other_end:
+                    raise ValueError(
+                        f"同一源文件重叠切片跨集泄漏：{other_id} ({other_split}) 与 "
+                        f"{seg_id} ({split}) 区间重叠。"
+                    )
+            if split not in furthest or end > furthest[split][0]:
+                furthest[split] = (end, seg_id)
+
+
+def _verify_no_cross_split_duplicate_feature_rows(
+    segments: list[SegmentMetadata], features: np.ndarray
+) -> None:
+    """features.npy 中逐字节相同的特征行不得出现在不同 split（复制行泄漏）。"""
+    owner: dict[str, str] = {}
+    for idx, seg in enumerate(segments):
+        digest = hashlib.sha256(
+            np.ascontiguousarray(features[idx]).tobytes()
+        ).hexdigest()
+        prev = owner.setdefault(digest, seg.split)
+        if prev != seg.split:
+            raise ValueError(
+                f"特征行跨集重复：片段 {seg.segment_id} ({seg.split}) 与 {prev} 集特征行逐字节相同。"
+            )
 
 
 def load_dataset(data_dir: Path) -> tuple[list[SegmentMetadata], np.ndarray]:
@@ -35,15 +106,7 @@ def load_dataset(data_dir: Path) -> tuple[list[SegmentMetadata], np.ndarray]:
         raise ValueError("元数据文件为空，未找到任何片段记录。")
     verify_no_leakage(segments)
     if labeled:
-        seen_spans: set[tuple[str, float, float | None]] = set()
-        for seg in segments:
-            assert isinstance(seg, FileSegment)
-            span_key = (seg.path.replace("\\", "/"), float(seg.start_sec), seg.end_sec)
-            if span_key in seen_spans:
-                raise ValueError(
-                    f"检测到重复的音频切片位置 ({seg.path}, {seg.start_sec}, {seg.end_sec})。"
-                )
-            seen_spans.add(span_key)
+        _verify_no_overlapping_spans(segments)  # type: ignore[arg-type]
     features = np.load(features_path, mmap_mode="r", allow_pickle=False)
     if features.ndim != 3 or features.shape != (
         len(segments),
@@ -62,6 +125,7 @@ def load_dataset(data_dir: Path) -> tuple[list[SegmentMetadata], np.ndarray]:
         block = features[start : start + chunk_size]
         if not np.isfinite(block).all():
             raise ValueError(f"特征矩阵自第 {start} 行起包含 NaN 或 Inf 非有限值。")
+    _verify_no_cross_split_duplicate_feature_rows(segments, features)
     if {s.split for s in segments} != {"train", "val", "cal", "test"}:
         raise ValueError("数据集缺少 train、val、cal 或 test 分组。")
     return segments, features

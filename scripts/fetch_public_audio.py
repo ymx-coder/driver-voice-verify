@@ -158,9 +158,49 @@ def _hf_get_json(path_url: str) -> Any:
     raise RuntimeError("Unreachable")
 
 
+def _sha256_file(path: Path) -> str:
+    with path.open("rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest()
+
+
+def _cache_manifest_path(raw_root: Path) -> Path:
+    return raw_root / "cache_manifest.json"
+
+
+def _load_cache_manifest(raw_root: Path) -> dict[str, Any]:
+    path = _cache_manifest_path(raw_root)
+    if path.is_file():
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return data
+        except (OSError, json.JSONDecodeError):
+            pass
+    return {}
+
+
+def _save_cache_manifest(raw_root: Path, manifest: dict[str, Any]) -> None:
+    raw_root.mkdir(parents=True, exist_ok=True)
+    path = _cache_manifest_path(raw_root)
+    tmp = path.with_suffix(".json.part")
+    tmp.write_text(json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True), encoding="utf-8")
+    tmp.replace(path)
+
+
+def _cache_entry_valid(
+    manifest: dict[str, Any], key: str, path: Path, identity: dict[str, Any]
+) -> bool:
+    """缓存复用必须同时满足：身份字段一致且文件内容哈希与记录一致（不只看大小）。"""
+    entry = manifest.get(key)
+    if not isinstance(entry, dict) or not path.is_file():
+        return False
+    if any(entry.get(field) != value for field, value in identity.items()):
+        return False
+    return entry.get("sha256") == _sha256_file(path)
+
+
 def _download_file(url: str, dst: Path) -> Path:
-    if dst.is_file() and dst.stat().st_size > 4000:
-        return dst
+    """无条件从给定 URL 下载并原子替换；是否复用缓存由调用方按身份+哈希判定。"""
     dst.parent.mkdir(parents=True, exist_ok=True)
     tmp = dst.with_suffix(dst.suffix + ".part")
     req = urllib.request.Request(url, headers={"User-Agent": "DriverVoiceVerifyPublicFetcher/1.0"})
@@ -311,19 +351,56 @@ def _apply_cabin_acoustics(
     return mixed.astype(np.float32)
 
 
+def _resolve_aishell_revision() -> str:
+    """把 main 解析为不可变 commit SHA，后续 tree/resolve 全部绑定该 revision。"""
+    info = _hf_get_json(f"{HF_BASE}/api/datasets/{AISHELL_REPO}")
+    revision = info.get("sha") if isinstance(info, dict) else None
+    if not revision or not isinstance(revision, str):
+        raise RuntimeError("无法从 HuggingFace API 解析 AISHELL-1 的 commit SHA，拒绝按 main 拉取。")
+    return revision
+
+
+def _load_aishell_index(raw_root: Path) -> tuple[dict[str, Any], str | None]:
+    """读取说话人索引，兼容旧格式（无 revision）与新格式（{revision, splits}）。"""
+    cache_index = raw_root / "aishell1_index.json"
+    data = json.loads(cache_index.read_text(encoding="utf-8"))
+    if isinstance(data, dict) and "splits" in data:
+        return data["splits"], data.get("revision")
+    return data, None
+
+
 def fetch_aishell1_speakers(raw_root: Path) -> dict[str, list[dict[str, Any]]]:
-    """从 HuggingFace shenyunhang/AISHELL-1 按划分拉取 120 名真实中文说话人音频。"""
+    """从 HuggingFace shenyunhang/AISHELL-1 按划分拉取 120 名真实中文说话人音频。
+
+    上游身份绑定：先把 main 解析为 commit SHA，目录列表与文件下载全部使用该
+    revision 并写入索引；缓存复用须身份（repo/revision/相对路径）与内容哈希
+    同时与 cache_manifest.json 一致，仅大小合格不再复用。
+    """
     cache_index = raw_root / "aishell1_index.json"
     if cache_index.is_file():
-        selected = json.loads(cache_index.read_text(encoding="utf-8"))
+        selected, revision = _load_aishell_index(raw_root)
+        if revision is None:
+            revision = _resolve_aishell_revision()
+            raw_root.mkdir(parents=True, exist_ok=True)
+            cache_index.write_text(
+                json.dumps(
+                    {"revision": revision, "splits": selected}, ensure_ascii=False, indent=2
+                ),
+                encoding="utf-8",
+            )
     else:
-        print("[AISHELL-1] 正在读取公开说话人目录列表...", flush=True)
-        train_spks = _hf_get_json(f"{HF_BASE}/api/datasets/{AISHELL_REPO}/tree/main/data_aishell/wav/train")
-        dev_spks = _hf_get_json(f"{HF_BASE}/api/datasets/{AISHELL_REPO}/tree/main/data_aishell/wav/dev")
-        test_spks = _hf_get_json(f"{HF_BASE}/api/datasets/{AISHELL_REPO}/tree/main/data_aishell/wav/test")
+        revision = _resolve_aishell_revision()
+        print(f"[AISHELL-1] 正在读取公开说话人目录列表（revision={revision}）...", flush=True)
+        train_spks = _hf_get_json(
+            f"{HF_BASE}/api/datasets/{AISHELL_REPO}/tree/{revision}/data_aishell/wav/train"
+        )
+        dev_spks = _hf_get_json(
+            f"{HF_BASE}/api/datasets/{AISHELL_REPO}/tree/{revision}/data_aishell/wav/dev"
+        )
+        test_spks = _hf_get_json(
+            f"{HF_BASE}/api/datasets/{AISHELL_REPO}/tree/{revision}/data_aishell/wav/test"
+        )
 
-        # 严格从不同官方子集/编号挑选 120 名互不重叠说话人：
-        # train: 70 人 (train[0:70]), val: 16 人 (dev[0:16]), cal: 16 人 (dev[16:32]), test: 18 人 (test[0:18])
         pool = {
             "train": [s["path"] for s in train_spks[:70]],
             "val": [s["path"] for s in dev_spks[:16]],
@@ -334,7 +411,9 @@ def fetch_aishell1_speakers(raw_root: Path) -> dict[str, list[dict[str, Any]]]:
         selected = {}
 
         def _list_spk_files(spk_path: str, need: int) -> tuple[str, list[str]]:
-            items = _hf_get_json(f"{HF_BASE}/api/datasets/{AISHELL_REPO}/tree/main/{spk_path}")
+            items = _hf_get_json(
+                f"{HF_BASE}/api/datasets/{AISHELL_REPO}/tree/{revision}/{spk_path}"
+            )
             wavs = sorted(x["path"] for x in items if x["path"].endswith(".wav"))
             return spk_path, wavs[:need]
 
@@ -357,25 +436,44 @@ def fetch_aishell1_speakers(raw_root: Path) -> dict[str, list[dict[str, Any]]]:
                         {"speaker_id": f"AISHELL_{spk_code}", "role": role, "wav_paths": wavs}
                     )
         raw_root.mkdir(parents=True, exist_ok=True)
-        cache_index.write_text(json.dumps(selected, ensure_ascii=False, indent=2), encoding="utf-8")
+        cache_index.write_text(
+            json.dumps({"revision": revision, "splits": selected}, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
 
-    # 并发下载全部 3,814 条真实 AISHELL-1 WAV
-    tasks: list[tuple[str, Path]] = []
+    # 并发下载全部真实 AISHELL-1 WAV；复用须过身份+哈希校验。
+    manifest = _load_cache_manifest(raw_root)
+    tasks: list[tuple[str, Path, str, dict[str, Any]]] = []
     for split_rows in selected.values():
         for spk in split_rows:
             for rel_path in spk["wav_paths"]:
-                url = f"{HF_BASE}/datasets/{AISHELL_REPO}/resolve/main/{rel_path}"
+                url = f"{HF_BASE}/datasets/{AISHELL_REPO}/resolve/{revision}/{rel_path}"
                 dst = raw_root / "aishell1" / Path(rel_path).parent.name / Path(rel_path).name
-                tasks.append((url, dst))
+                key = f"aishell1/{Path(rel_path).parent.name}/{Path(rel_path).name}"
+                identity = {
+                    "kind": "aishell1",
+                    "repo": AISHELL_REPO,
+                    "revision": revision,
+                    "rel_path": rel_path,
+                }
+                tasks.append((url, dst, key, identity))
 
-    already = sum(1 for _, p in tasks if p.is_file() and p.stat().st_size > 4000)
-    print(f"[AISHELL-1] 共需 {len(tasks)} 条真实中文人声 WAV（已缓存 {already} 条）...", flush=True)
-    done = already
-    to_fetch = [(u, p) for u, p in tasks if not (p.is_file() and p.stat().st_size > 4000)]
+    to_fetch = [
+        (u, p, k, ident)
+        for u, p, k, ident in tasks
+        if not _cache_entry_valid(manifest, k, p, ident)
+    ]
+    already = len(tasks) - len(to_fetch)
+    print(
+        f"[AISHELL-1] 共需 {len(tasks)} 条真实中文人声 WAV"
+        f"（身份+哈希校验通过的缓存 {already} 条，待下载 {len(to_fetch)} 条）...",
+        flush=True,
+    )
     if to_fetch:
         t0 = time.perf_counter()
+        done = already
         with ThreadPoolExecutor(max_workers=16) as ex:
-            futs = [ex.submit(_download_file, u, p) for u, p in to_fetch]
+            futs = [ex.submit(_download_file, u, p) for u, p, _, _ in to_fetch]
             for fut in as_completed(futs):
                 fut.result()
                 done += 1
@@ -384,12 +482,103 @@ def fetch_aishell1_speakers(raw_root: Path) -> dict[str, list[dict[str, Any]]]:
                         f"  [AISHELL-1] 进度 {done}/{len(tasks)} ({time.perf_counter() - t0:.1f}s)",
                         flush=True,
                     )
+    for _, path, key, identity in tasks:
+        manifest[key] = {**identity, "sha256": _sha256_file(path), "size": path.stat().st_size}
+    manifest["_aishell_revision"] = revision
+    _save_cache_manifest(raw_root, manifest)
     return selected
 
 
+NAV_RATES = ["-5%", "+0%", "+5%", "+10%"]
+# 底音池大小是数据版本的一部分：分配用 (n_idx // 音色数) % 池长，池长变化即
+# 改变全部导航片段的底音分配。默认每音色 8 条仅为新生成下限；已交付数据
+# 每音色 11–30 条，须从已有 segments 清单恢复池长或显式指定后重放。
+DEFAULT_NAV_CLIPS_PER_VOICE = 8
+
+
+def _nav_voice_base_offset(split: str, voice: str) -> int:
+    """文本种子基偏移：按默认池长 8 的历史顺序计算，扩池不改变已有底音文本。"""
+    offset = 0
+    for spec_split, spec in SPLIT_SPECS.items():
+        for v in spec["nav_voices"]:
+            if spec_split == split and v == voice:
+                return offset
+            offset += DEFAULT_NAV_CLIPS_PER_VOICE
+    raise ValueError(f"未知导航音色 {split}/{voice}")
+
+
+def nav_job_spec(split: str, voice: str, index: int) -> tuple[str, str]:
+    """第 index 条底音的 (文本, 语速)，与池长无关、可独立复现。"""
+    text = build_nav_sentence(_nav_voice_base_offset(split, voice) + index)
+    return text, NAV_RATES[index % len(NAV_RATES)]
+
+
+def _discover_nav_pool_size(vdir: Path) -> int:
+    """发现缓存中从 nav_000 起连续存在的底音数（>2000 字节才算有效）。"""
+    count = 0
+    while True:
+        path = vdir / f"nav_{count:03d}.mp3"
+        if path.is_file() and path.stat().st_size > 2000:
+            count += 1
+        else:
+            return count
+
+
+def infer_nav_pool_sizes_from_segments(segments_path: Path) -> dict[str, dict[str, int]] | None:
+    """从已有 segments.jsonl 按 (split, 音色) 统计 distinct source_sha256 恢复池长。"""
+    if not segments_path.is_file():
+        return None
+    voice_by_id = {
+        f"NAV_{voice.replace('-', '_')}": (split, voice)
+        for split, spec in SPLIT_SPECS.items()
+        for voice in spec["nav_voices"]
+    }
+    sources: dict[str, dict[str, set[str]]] = {split: {} for split in SPLIT_SPECS}
+    for line in segments_path.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        row = json.loads(line)
+        if row.get("speaker_role") != "nav_tts" or not row.get("source_sha256"):
+            continue
+        mapped = voice_by_id.get(row.get("speaker_id", ""))
+        if mapped is None:
+            continue
+        split, voice = mapped
+        sources[split].setdefault(voice, set()).add(row["source_sha256"])
+    result = {
+        split: {voice: len(hashes) for voice, hashes in voices.items()}
+        for split, voices in sources.items()
+        if voices
+    }
+    return result or None
+
+
+def _resolve_pool_sizes(
+    raw_root: Path,
+    *,
+    nav_clips_per_voice: int | None = None,
+    pool_sizes: dict[str, dict[str, int]] | None = None,
+) -> dict[str, dict[str, int]]:
+    """池长优先级：显式 pool_sizes > nav_clips_per_voice > 缓存已有连续底音 > 默认 8。"""
+    resolved: dict[str, dict[str, int]] = {}
+    for split, spec in SPLIT_SPECS.items():
+        resolved[split] = {}
+        for voice in spec["nav_voices"]:
+            if pool_sizes and voice in pool_sizes.get(split, {}):
+                count = int(pool_sizes[split][voice])
+            elif nav_clips_per_voice is not None:
+                count = int(nav_clips_per_voice)
+            else:
+                discovered = _discover_nav_pool_size(raw_root / "nav_tts" / split / voice)
+                count = max(DEFAULT_NAV_CLIPS_PER_VOICE, discovered)
+            if count < 1:
+                raise ValueError(f"导航底音池大小必须为正：{split}/{voice}={count}")
+            resolved[split][voice] = count
+    return resolved
+
+
 async def _synth_edge_tts_one(text: str, voice: str, rate: str, dst: Path, sem: asyncio.Semaphore) -> Path:
-    if dst.is_file() and dst.stat().st_size > 2000:
-        return dst
+    """无条件按 (文本, 音色, 语速) 合成并原子替换；复用判定由调用方做身份校验。"""
     dst.parent.mkdir(parents=True, exist_ok=True)
     async with sem:
         for attempt in range(8):
@@ -411,31 +600,54 @@ async def _synth_edge_tts_one(text: str, voice: str, rate: str, dst: Path, sem: 
     return dst
 
 
-def fetch_navigation_tts_clips(raw_root: Path) -> dict[str, dict[str, list[Path]]]:
-    """按划分隔离的 14 种中文神经语音合成真实导航播报音频池。"""
-    nav_root = raw_root / "nav_tts"
-    jobs: list[tuple[str, str, str, Path]] = []
-    rates = ["-5%", "+0%", "+5%", "+10%"]
-    global_idx = 0
-    for split, spec in SPLIT_SPECS.items():
-        for v in spec["nav_voices"]:
-            for j in range(spec["unique_tts_per_voice"]):
-                text = build_nav_sentence(global_idx)
-                rate = rates[j % len(rates)]
-                dst = nav_root / split / v / f"nav_{j:03d}.mp3"
-                jobs.append((text, v, rate, dst))
-                global_idx += 1
+def fetch_navigation_tts_clips(
+    raw_root: Path,
+    *,
+    nav_clips_per_voice: int | None = None,
+    pool_sizes: dict[str, dict[str, int]] | None = None,
+) -> dict[str, dict[str, list[Path]]]:
+    """按划分隔离的 14 种中文神经语音合成真实导航播报音频池。
 
-    already = sum(1 for _, _, _, p in jobs if p.is_file() and p.stat().st_size > 2000)
-    print(f"[Edge-TTS 导航播报] 共需 {len(jobs)} 条神经语音播报（已缓存 {already} 条）...", flush=True)
+    池长可配置/可从已有清单恢复（见 _resolve_pool_sizes）；缓存复用须
+    (文本, 音色, 语速) 身份与内容哈希同时与 cache_manifest.json 一致。
+    """
+    nav_root = raw_root / "nav_tts"
+    resolved = _resolve_pool_sizes(
+        raw_root, nav_clips_per_voice=nav_clips_per_voice, pool_sizes=pool_sizes
+    )
+    manifest = _load_cache_manifest(raw_root)
+    jobs: list[tuple[str, str, str, Path, str, dict[str, Any]]] = []
+    for split, spec in SPLIT_SPECS.items():
+        for voice in spec["nav_voices"]:
+            for j in range(resolved[split][voice]):
+                text, rate = nav_job_spec(split, voice, j)
+                dst = nav_root / split / voice / f"nav_{j:03d}.mp3"
+                key = f"nav_tts/{split}/{voice}/nav_{j:03d}.mp3"
+                identity = {
+                    "kind": "edge_tts",
+                    "split": split,
+                    "voice": voice,
+                    "text": text,
+                    "rate": rate,
+                }
+                jobs.append((text, voice, rate, dst, key, identity))
+
+    pending = [
+        job for job in jobs if not _cache_entry_valid(manifest, job[4], job[3], job[5])
+    ]
+    already = len(jobs) - len(pending)
+    print(
+        f"[Edge-TTS 导航播报] 共需 {len(jobs)} 条神经语音播报"
+        f"（身份+哈希校验通过的缓存 {already} 条，待合成 {len(pending)} 条）...",
+        flush=True,
+    )
 
     async def _run_all() -> None:
         sem = asyncio.Semaphore(3)
-        pending = [j for j in jobs if not (j[3].is_file() and j[3].stat().st_size > 2000)]
         if not pending:
             return
         t0 = time.perf_counter()
-        coros = [_synth_edge_tts_one(t, v, r, p, sem) for t, v, r, p in pending]
+        coros = [_synth_edge_tts_one(t, v, r, p, sem) for t, v, r, p, _, _ in pending]
         completed = already
         for fut in asyncio.as_completed(coros):
             await fut
@@ -447,28 +659,72 @@ def fetch_navigation_tts_clips(raw_root: Path) -> dict[str, dict[str, list[Path]
                 )
 
     asyncio.run(_run_all())
-    return cached_navigation(raw_root)
+    for _, _, _, path, key, identity in jobs:
+        manifest[key] = {**identity, "sha256": _sha256_file(path), "size": path.stat().st_size}
+    manifest["_nav_pool_sizes"] = resolved
+    _save_cache_manifest(raw_root, manifest)
+    return cached_navigation(raw_root, pool_sizes=resolved)
 
 
-def cached_navigation(raw_root: Path) -> dict[str, dict[str, list[Path]]]:
-    """按生成时的固定顺序严格校验每种音色的全部预定底音文件，缺失任意文件立即报错。"""
+def cached_navigation(
+    raw_root: Path,
+    *,
+    nav_clips_per_voice: int | None = None,
+    pool_sizes: dict[str, dict[str, int]] | None = None,
+) -> dict[str, dict[str, list[Path]]]:
+    """离线校验导航底音池：池长可恢复/可配置，缺失或身份不符立即报错。
+
+    未指定池长时使用缓存中实际存在的全部连续底音（不再截断到每音色 8 条），
+    因此已交付数据的 11–30 条/音色底音池可被完整重放。cache_manifest.json
+    存在时逐条核验 (文本, 音色, 语速) 身份与内容哈希；不存在时为旧缓存，
+    仅校验存在性，调用方须在 summary 中标注身份未核验。
+    """
     nav_root = raw_root / "nav_tts"
+    resolved = _resolve_pool_sizes(
+        raw_root, nav_clips_per_voice=nav_clips_per_voice, pool_sizes=pool_sizes
+    )
+    manifest = _load_cache_manifest(raw_root)
     voice_clips: dict[str, dict[str, list[Path]]] = {}
     for split, spec in SPLIT_SPECS.items():
         voice_clips[split] = {}
-        expected_count = int(spec["unique_tts_per_voice"])
-        for v in spec["nav_voices"]:
-            vdir = nav_root / split / v
-            expected_paths = [vdir / f"nav_{j:03d}.mp3" for j in range(expected_count)]
+        for voice in spec["nav_voices"]:
+            vdir = nav_root / split / voice
+            expected_paths = [vdir / f"nav_{j:03d}.mp3" for j in range(resolved[split][voice])]
             missing = [
                 p.name for p in expected_paths if not (p.is_file() and p.stat().st_size > 2000)
             ]
             if missing:
                 raise FileNotFoundError(
-                    f"导航音色缓存不完整 {split}/{v}，缺失或损坏文件: {', '.join(missing)}"
+                    f"导航音色缓存不完整 {split}/{voice}，缺失或损坏文件: {', '.join(missing)}"
+                    f"（目标池长 {resolved[split][voice]}，请先 fetch 或调整池长）"
                 )
-            voice_clips[split][v] = expected_paths
+            if manifest:
+                for j, path in enumerate(expected_paths):
+                    text, rate = nav_job_spec(split, voice, j)
+                    key = f"nav_tts/{split}/{voice}/nav_{j:03d}.mp3"
+                    identity = {
+                        "kind": "edge_tts",
+                        "split": split,
+                        "voice": voice,
+                        "text": text,
+                        "rate": rate,
+                    }
+                    if key in manifest and not _cache_entry_valid(manifest, key, path, identity):
+                        raise ValueError(
+                            f"导航缓存身份/哈希不符 {key}（文本/音色/语速或内容已变化），"
+                            "请重新 fetch 该底音。"
+                        )
+            voice_clips[split][voice] = expected_paths
     return voice_clips
+
+
+def _remove_entry(path: Path) -> None:
+    if path.is_dir() and not path.is_symlink():
+        import shutil
+
+        shutil.rmtree(path, ignore_errors=True)
+    elif path.exists() or path.is_symlink():
+        path.unlink(missing_ok=True)
 
 
 def _swap_entries_atomically(
@@ -476,8 +732,12 @@ def _swap_entries_atomically(
     target_root: Path,
     entry_names: list[str],
     backup_root: Path,
-) -> None:
-    """将 staging 目录中的指定文件与子目录整体替换到目标目录，任一步骤失败则回滚。"""
+) -> tuple[list[Path], list[tuple[Path, Path]]]:
+    """将 staging 中的条目整体替换到目标目录，任一步失败回滚本目录。
+
+    返回 (已发布条目, [(备份, 目标)])，供跨目录发布在第二目录失败时
+    把第一目录一并回滚；备份保留在 backup_root，由调用方临时目录清理。
+    """
     target_root.mkdir(parents=True, exist_ok=True)
     moved_backups: list[tuple[Path, Path]] = []
     published: list[Path] = []
@@ -496,31 +756,72 @@ def _swap_entries_atomically(
                 os.replace(src, dst)
             published.append(dst)
     except Exception:
-        for dst in reversed(published):
-            if dst.is_dir():
-                import shutil
-
-                shutil.rmtree(dst, ignore_errors=True)
-            elif dst.exists():
-                dst.unlink(missing_ok=True)
-        for bkp, dst in reversed(moved_backups):
-            if bkp.exists() and not dst.exists():
-                bkp.rename(dst)
+        _rollback_swap(published, moved_backups)
         raise
+    return published, moved_backups
 
 
-def build_public_dataset(raw_root: Path, data_dir: Path, clips_root: Path) -> dict[str, Any]:
-    """获取缺少的原始文件后，调用与离线重放相同的生成器。"""
+def _rollback_swap(published: list[Path], moved_backups: list[tuple[Path, Path]]) -> None:
+    for dst in reversed(published):
+        _remove_entry(dst)
+    for bkp, dst in reversed(moved_backups):
+        if bkp.exists() and not dst.exists():
+            bkp.rename(dst)
+
+
+def build_public_dataset(
+    raw_root: Path,
+    data_dir: Path,
+    clips_root: Path,
+    *,
+    nav_clips_per_voice: int | None = None,
+) -> dict[str, Any]:
+    """获取缺少的原始文件后，调用与离线重放相同的生成器。
+
+    未显式指定池长时优先从已有 data_dir/segments.jsonl 恢复已交付池长，
+    保证重跑能复现已交付的底音分配，而不是退回默认每音色 8 条。
+    """
+    pool_sizes = None
+    if nav_clips_per_voice is None:
+        pool_sizes = infer_nav_pool_sizes_from_segments(Path(data_dir) / "segments.jsonl")
     fetch_aishell1_speakers(raw_root)
-    fetch_navigation_tts_clips(raw_root)
-    return render_cached_dataset(raw_root, data_dir, clips_root)
+    fetch_navigation_tts_clips(
+        raw_root, nav_clips_per_voice=nav_clips_per_voice, pool_sizes=pool_sizes
+    )
+    return render_cached_dataset(
+        raw_root, data_dir, clips_root,
+        nav_clips_per_voice=nav_clips_per_voice, pool_sizes=pool_sizes,
+    )
 
 
-def render_cached_dataset(raw_root: Path, data_dir: Path, clips_root: Path) -> dict[str, Any]:
-    """仅读取缓存，不请求网络。全部产物先在 staging 目录生成并校验，再原子替换发布。"""
+def render_cached_dataset(
+    raw_root: Path,
+    data_dir: Path,
+    clips_root: Path,
+    *,
+    nav_clips_per_voice: int | None = None,
+    pool_sizes: dict[str, dict[str, int]] | None = None,
+) -> dict[str, Any]:
+    """仅读取缓存，不请求网络。全部产物先在 staging 生成校验，再跨目录发布。
+
+    底音池长决定导航片段的取模分配，是数据版本的一部分：未显式指定时先从
+    目标 data_dir 已有 segments.jsonl 恢复已交付池长，其次用缓存实际底音数；
+    summary 记录实际池长，与已有清单不一致时给出不可复现警告。
+    """
     t0 = time.perf_counter()
-    aishell_index = json.loads((raw_root / "aishell1_index.json").read_text(encoding="utf-8"))
-    nav_clips_map = cached_navigation(raw_root)
+    aishell_index, aishell_revision = _load_aishell_index(raw_root)
+    existing_pool_sizes = infer_nav_pool_sizes_from_segments(Path(data_dir) / "segments.jsonl")
+    effective_pool_sizes = pool_sizes
+    if effective_pool_sizes is None and nav_clips_per_voice is None:
+        effective_pool_sizes = existing_pool_sizes
+    nav_clips_map = cached_navigation(
+        raw_root, nav_clips_per_voice=nav_clips_per_voice, pool_sizes=effective_pool_sizes
+    )
+    actual_pool_sizes = {
+        split: {voice: len(paths) for voice, paths in voices.items()}
+        for split, voices in nav_clips_map.items()
+    }
+    cache_manifest = _load_cache_manifest(raw_root)
 
     # 解码缓存（加速重复访问的导航底音）
     decoded_nav_cache: dict[Path, np.ndarray] = {}
@@ -791,6 +1092,25 @@ def render_cached_dataset(raw_root: Path, data_dir: Path, clips_root: Path) -> d
             json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
         )
 
+        bench_ids = {entry["segment_id"] for entry in bench_entries}
+        trip_ids = {
+            event["segment_id"]
+            for trip in trip_entries
+            for event in trip["ground_truth_intervals"]
+        }
+        nav_sources_by_split = {
+            split: len(
+                {r.source_sha256 for r in rows if r.split == split and not r.is_natural_speech}
+            )
+            for split in ("train", "val", "cal", "test")
+        }
+        replay_warning = None
+        if existing_pool_sizes is not None and existing_pool_sizes != actual_pool_sizes:
+            replay_warning = (
+                "本次导航底音池长与目标目录已有 segments 清单不一致，"
+                "导航片段底音分配将不同于已交付数据，不能复现已交付 segments/WAV；"
+                f"已有={existing_pool_sizes} 本次={actual_pool_sizes}"
+            )
         summary = {
             "generated_at_utc": datetime.now(UTC).isoformat(),
             "data_source": {
@@ -798,40 +1118,82 @@ def render_cached_dataset(raw_root: Path, data_dir: Path, clips_root: Path) -> d
                 "navigation_broadcast": "Microsoft Edge Neural TTS (14 distinct Chinese neural voices, strictly split across train/val/cal/test)",
                 "cabin_noise": "Matched-SNR (6-18 dB) identical road+engine+HVAC cabin background noise across all classes (zero SNR shortcut)",
                 "audio_root": str(clips_root.resolve()),
+                "aishell_revision": aishell_revision,
             },
             "generation_seconds": round(time.perf_counter() - t0, 2),
             "integrity": integrity,
             "sample_wavs_count": len(bench_entries) + len(trip_entries),
+            # 与已交付 summary 同字段：重放核验时间由 verify_public_sources 填写，
+            # 生成时为 None，不再出现脚本不产生的字段。
+            "source_replay_at_utc": None,
+            "navigation_pool_sizes": actual_pool_sizes,
+            "navigation_pool_total": sum(
+                count for voices in actual_pool_sizes.values() for count in voices.values()
+            ),
+            "navigation_independent_sources_by_split": nav_sources_by_split,
+            "navigation_allocation_note": (
+                "导航片段按 (序号 // 音色数) % 底音池长 分配底音；池长变化即改变分配，"
+                "复现已交付数据必须使用相同池长（可从已有 segments 清单恢复）。"
+                "过滤率片段分母为复制片段数，独立底音数见 navigation_independent_sources_by_split。"
+            ),
+            "replay_warning": replay_warning,
+            "cache_identity_verified": bool(cache_manifest),
+            "cache_identity_note": (
+                "cache_manifest.json 存在时缓存按身份+哈希核验；"
+                "缺失时为旧缓存，底音身份（文本/音色/语速）未经核验。"
+            ),
+            "evidence_overlap": {
+                "benchmark_segment_ids": len(bench_ids),
+                "trip_event_segment_ids": len(trip_ids),
+                "benchmark_trip_overlap_segment_ids": len(bench_ids & trip_ids),
+                "note": (
+                    "benchmark、trip 与片段级评测共用同一批 test 源片段，"
+                    "三组结果不是相互独立的证据。"
+                ),
+            },
         }
         (stage_data / "dataset_summary.json").write_text(
             json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8"
         )
 
-        # 全部产物在 staging 校验通过后再统一原子发布，避免中途失败破坏已有快照
-        _swap_entries_atomically(
-            stage_clips,
-            clips_root,
-            ["train", "val", "cal", "test"],
-            clips_tmp_path / "backup",
-        )
-        _swap_entries_atomically(
-            stage_data,
-            data_dir,
-            [
-                "sample_wavs",
-                "features.npy",
-                "segments.jsonl",
-                "sample_wavs_manifest.json",
-                "dataset_summary.json",
-            ],
-            data_tmp_path / "backup",
-        )
-
-    # 清理旧版合成归档避免 corpus.py 报双数据集冲突
-    for stale in ("segments_5973.jsonl", "features_5973.npy", "speakers.json"):
-        p = data_dir / stale
-        if p.exists():
-            p.unlink()
+        # 跨两目录发布：clips 与 data 任一失败都回滚另一目录，避免 segments
+        # 哈希与 clips 内容不对应。旧版合成归档先移入备份，全部成功后才随
+        # 临时目录删除；清理失败不再让已发布数据以失败状态收场。
+        stale_backups: list[tuple[Path, Path]] = []
+        for stale in ("segments_5973.jsonl", "features_5973.npy", "speakers.json"):
+            stale_path = data_dir / stale
+            if stale_path.exists():
+                backup = data_tmp_path / "stale_backup" / stale
+                backup.parent.mkdir(parents=True, exist_ok=True)
+                stale_path.rename(backup)
+                stale_backups.append((backup, stale_path))
+        clips_published: list[Path] = []
+        clips_backups: list[tuple[Path, Path]] = []
+        try:
+            clips_published, clips_backups = _swap_entries_atomically(
+                stage_clips,
+                clips_root,
+                ["train", "val", "cal", "test"],
+                clips_tmp_path / "backup",
+            )
+            _swap_entries_atomically(
+                stage_data,
+                data_dir,
+                [
+                    "sample_wavs",
+                    "features.npy",
+                    "segments.jsonl",
+                    "sample_wavs_manifest.json",
+                    "dataset_summary.json",
+                ],
+                data_tmp_path / "backup",
+            )
+        except Exception:
+            _rollback_swap(clips_published, clips_backups)
+            for backup, stale_path in stale_backups:
+                if backup.exists() and not stale_path.exists():
+                    backup.rename(stale_path)
+            raise
 
     print(json.dumps(summary, ensure_ascii=False, indent=2))
     return summary
@@ -857,8 +1219,19 @@ def main() -> None:
         default=PROJECT_ROOT / "data",
         help="项目元数据与特征输出目录",
     )
+    parser.add_argument(
+        "--nav-clips-per-voice",
+        type=int,
+        default=None,
+        help="每音色导航底音池大小（默认从已有 segments 清单恢复，其次缓存实际数，再次 8）",
+    )
     args = parser.parse_args()
-    build_public_dataset(args.raw_root, args.data_dir, args.clips_root)
+    if args.nav_clips_per_voice is not None and args.nav_clips_per_voice < 1:
+        parser.error("--nav-clips-per-voice 必须为正整数")
+    build_public_dataset(
+        args.raw_root, args.data_dir, args.clips_root,
+        nav_clips_per_voice=args.nav_clips_per_voice,
+    )
 
 
 if __name__ == "__main__":

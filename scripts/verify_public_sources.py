@@ -19,7 +19,10 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from driver_voice_verify.data.corpus import load_dataset  # noqa: E402
 from driver_voice_verify.data.splitter import verify_no_leakage  # noqa: E402
-from fetch_public_audio import render_cached_dataset  # noqa: E402
+from fetch_public_audio import (  # noqa: E402
+    infer_nav_pool_sizes_from_segments,
+    render_cached_dataset,
+)
 
 
 def fingerprint(path: Path) -> str:
@@ -56,6 +59,20 @@ def check_manifest(
         if before != after:
             raise ValueError(f"行程标注不一致 {before['trip_id']}")
     return old, count
+
+
+def _publish_evidence(stage: Path, output: Path, names: tuple[str, ...]) -> None:
+    """把 staging 中的证据文件整组发布，任一失败删除已发布文件不留半套。"""
+    published: list[Path] = []
+    try:
+        for name in names:
+            target = output / name
+            (stage / name).rename(target)
+            published.append(target)
+    except Exception:
+        for target in published:
+            target.unlink(missing_ok=True)
+        raise
 
 
 def verify_replay(data_dir: Path, clips_root: Path, replay: Path, output: Path) -> dict[str, Any]:
@@ -107,11 +124,17 @@ def verify_replay(data_dir: Path, clips_root: Path, replay: Path, output: Path) 
         for split in integrity["split_counts"]
     }
     output.mkdir(parents=True, exist_ok=True)
-    traces = output / "source_hashes.tsv"
+    if any(output.iterdir()):
+        raise FileExistsError("证据输出目录非空，请指定空目录，已有报告将原样保留。")
+    # 证据先全部写入 staging 并校验，再一次性发布；中途失败不留半套证据，
+    # 输出目录保持为空可直接重跑（不再要求人工清理半成品）。
+    staging = TemporaryDirectory(dir=output, prefix=".evidence_staging_")
+    stage = Path(staging.name)
+    traces = stage / "source_hashes.tsv"
     with traces.open("x", encoding="utf-8", newline="\n") as out:
         out.write("segment_id\tsplit\tsource_sha256\tclip_sha256\n")
         out.writelines(auditable)
-    with (output / "sample_wavs_manifest.json").open("x", encoding="utf-8") as out:
+    with (stage / "sample_wavs_manifest.json").open("x", encoding="utf-8") as out:
         json.dump(manifest, out, indent=2, ensure_ascii=False)
     summary = {
         "checked_at_utc": datetime.now(UTC).isoformat(),
@@ -130,9 +153,20 @@ def verify_replay(data_dir: Path, clips_root: Path, replay: Path, output: Path) 
         "feature_rtol": 0.001,
         "identical_feature_rows": identical,
         "maximum_feature_difference": max_delta,
+        # 与已交付 summary 同字段：重放生成的富化元数据（segments.jsonl）指纹。
+        "enriched_metadata_sha256": fingerprint(rendered / "segments.jsonl"),
+        "navigation_pool_sizes": infer_nav_pool_sizes_from_segments(
+            data_dir / "segments.jsonl"
+        ),
     }
-    with (output / "summary.json").open("x", encoding="utf-8") as out:
+    with (stage / "summary.json").open("x", encoding="utf-8") as out:
         json.dump(summary, out, indent=2, ensure_ascii=False)
+    try:
+        _publish_evidence(
+            stage, output, ("source_hashes.tsv", "sample_wavs_manifest.json", "summary.json")
+        )
+    finally:
+        staging.cleanup()
     return summary
 
 
@@ -148,7 +182,11 @@ def main() -> None:
         parser.error("请指定空输出目录，已有报告将原样保留。")
     with TemporaryDirectory(dir=args.output_dir) as tmp:
         replay = Path(tmp)
-        render_cached_dataset(args.raw_root, replay / "dataset", replay / "clips")
+        # 按已交付清单恢复底音池长重放，否则池长退回默认 8 条无法复现。
+        pool_sizes = infer_nav_pool_sizes_from_segments(args.data_dir / "segments.jsonl")
+        render_cached_dataset(
+            args.raw_root, replay / "dataset", replay / "clips", pool_sizes=pool_sizes
+        )
         print(verify_replay(args.data_dir, args.clips_root, replay, args.output_dir))
 
 

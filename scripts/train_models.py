@@ -7,9 +7,11 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
+import random
 import sys
 import tempfile
 import time
@@ -52,6 +54,43 @@ def _sha256_file(path: Path) -> str:
         return hashlib.file_digest(fh, "sha256").hexdigest()
 
 
+def _seed_everything(seed: int) -> torch.Generator:
+    """固定全部随机源并返回 DataLoader shuffle 专用 Generator，保证可复现。"""
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    # 个别算子无确定性实现时不阻断训练，但 summary 会记录该状态。
+    with contextlib.suppress(Exception):
+        torch.use_deterministic_algorithms(True)
+    return torch.Generator().manual_seed(seed)
+
+
+def _publish_staged_files(staged_files: list[tuple[Path, Path]], backup_dir: Path) -> None:
+    """整组发布训练产物：先备份旧文件再逐个替换，任一步失败回滚到发布前状态。
+
+    多文件无法单次 rename 原子切换，故用备份+回滚保证异常时不留新旧混合；
+    进程被强杀的极端情况由 backup_dir 中的备份文件人工/下次运行恢复。
+    """
+    backup_dir.mkdir(parents=True, exist_ok=True)
+    backups: list[tuple[Path, Path]] = []  # (backup, target)
+    published: list[Path] = []
+    try:
+        for src, dst in staged_files:
+            if dst.exists():
+                backup = backup_dir / dst.name
+                os.replace(dst, backup)
+                backups.append((backup, dst))
+            os.replace(src, dst)
+            published.append(dst)
+    except Exception:
+        for dst in published:
+            dst.unlink(missing_ok=True)
+        for backup, dst in backups:
+            if backup.exists():
+                os.replace(backup, dst)
+        raise
+
+
 def _should_drop_last(dataset_size: int, batch_size: int) -> bool:
     """当存在超过一个批次且尾批仅余 1 条样本时丢弃尾批，避免 BatchNorm 统计退化。"""
     return dataset_size > batch_size and (dataset_size % batch_size == 1)
@@ -70,8 +109,7 @@ def train_tiny_audio_cnn(
     """训练含 8 个残差块的 TinyAudioCNN 导航播报过滤模型。"""
     if epochs < 1 or batch_size < 1:
         raise ValueError("epochs 和 batch_size 必须为正整数。")
-    torch.manual_seed(seed)
-    np.random.seed(seed)
+    _seed_everything(seed)
     t0 = time.perf_counter()
 
     train_idx = [i for i, s in enumerate(segments) if s.split == "train"]
@@ -110,6 +148,8 @@ def train_tiny_audio_cnn(
 
     best_val_score = -1.0
     best_val_thr = 0.50
+    best_epoch = 0
+    best_epoch_train_loss: float | None = None
     best_state: dict[str, torch.Tensor] | None = None
     history: list[dict[str, float]] = []
 
@@ -172,6 +212,8 @@ def train_tiny_audio_cnn(
         if ep_best_bal > best_val_score:
             best_val_score = ep_best_bal
             best_val_thr = ep_best_thr
+            best_epoch = epoch
+            best_epoch_train_loss = round(total_loss / max(n_batches, 1), 4)
             best_state = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
 
     if best_state is None:
@@ -185,6 +227,9 @@ def train_tiny_audio_cnn(
         "fp32_checkpoint_mb": round(fp32_mb, 3),
         "checkpoint_sha256": _sha256_file(checkpoint_path),
         "best_val_balanced_acc": round(best_val_score, 4),
+        "checkpoint_epoch": best_epoch,
+        "checkpoint_epoch_train_loss": best_epoch_train_loss,
+        "checkpoint_selection": "best_val_balanced_acc_epoch",
         "val_tuned_filter_threshold": round(best_val_thr, 4),
         "train_seconds": round(time.perf_counter() - t0, 2),
         "history": history,
@@ -204,8 +249,7 @@ def train_local_campp_encoder(
     """仅使用训练集自然对话说话人训练本地 192 维声纹编码器，并仅在验证集上按 EER 选模。"""
     if epochs < 1 or batch_size < 1:
         raise ValueError("epochs 和 batch_size 必须为正整数。")
-    torch.manual_seed(seed)
-    np.random.seed(seed)
+    shuffle_gen = _seed_everything(seed)
     t0 = time.perf_counter()
 
     # 严格仅取 train 集内的自然对话训练，val 集自然对话选模（cal/test 完全隔离）
@@ -228,12 +272,14 @@ def train_local_campp_encoder(
     val_spks = [segments[i].speaker_id for i in val_nat_idx]
     val_roles = [segments[i].speaker_role for i in val_nat_idx]
     val_rec_ids = [segments[i].recording_id for i in val_nat_idx]
+    val_source_hashes = [getattr(segments[i], "source_sha256", None) for i in val_nat_idx]
 
     ds = SpeakerLogMelDataset(train_x, train_y, augment=True, seed=seed)
     loader = DataLoader(
         ds,
         batch_size=batch_size,
         shuffle=True,
+        generator=shuffle_gen,
         num_workers=0,
         drop_last=_should_drop_last(len(ds), batch_size),
     )
@@ -248,6 +294,8 @@ def train_local_campp_encoder(
     criterion = nn.CrossEntropyLoss()
 
     last_loss = 0.0
+    best_epoch = 0
+    best_epoch_train_loss: float | None = None
     best_val_eer = 1.0
     best_state: dict[str, torch.Tensor] | None = None
 
@@ -278,10 +326,13 @@ def train_local_campp_encoder(
                 val_roles,
                 enroll_utts_per_driver=4,
                 recording_ids=val_rec_ids,
+                source_sha256s=val_source_hashes if any(val_source_hashes) else None,
             )
             val_eer, _ = compute_eer(scores, labels)
             if val_eer < best_val_eer:
                 best_val_eer = val_eer
+                best_epoch = epoch
+                best_epoch_train_loss = round(last_loss, 4)
                 best_state = {k: v.detach().cpu().clone() for k, v in encoder.state_dict().items()}
             print(
                 f"[CAM++Local192] epoch {epoch}/{epochs} | loss={last_loss:.4f} | val_eer={val_eer * 100:.2f}%",
@@ -321,6 +372,7 @@ def train_local_campp_encoder(
         val_roles,
         enroll_utts_per_driver=4,
         recording_ids=val_rec_ids,
+        source_sha256s=val_source_hashes if any(val_source_hashes) else None,
     )
     post_val_eer, _ = compute_eer(post_scores, post_labels)
 
@@ -334,6 +386,10 @@ def train_local_campp_encoder(
         "train_utterances_count": len(train_nat_idx),
         "embedding_dim": 192,
         "final_train_loss": round(last_loss, 4),
+        "checkpoint_epoch": best_epoch,
+        "checkpoint_epoch_train_loss": best_epoch_train_loss,
+        "checkpoint_selection": "best_val_eer_epoch_then_train_whitening",
+        "final_train_loss_note": "最后一轮损失，不对应交付权重（权重为 val 最优轮+白化）。",
         "val_eer_before_whitening_pct": round(best_val_eer * 100.0, 3),
         "val_eer_after_whitening_pct": round(post_val_eer * 100.0, 3),
         "best_val_eer_pct": round(post_val_eer * 100.0, 3),
@@ -349,16 +405,24 @@ def main() -> None:
     parser.add_argument("--checkpoints-dir", type=Path, default=PROJECT_ROOT / "checkpoints")
     parser.add_argument("--filter-epochs", type=int, default=6)
     parser.add_argument("--speaker-epochs", type=int, default=24)
+    parser.add_argument(
+        "--threads",
+        type=int,
+        default=4,
+        help="PyTorch CPU 线程数（固定默认值以保证可复现，不随机器 CPU 数变化）",
+    )
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--speaker-only", action="store_true", help="只训练本地演示编码器")
     mode.add_argument(
         "--filter-only", action="store_true", help="仅训练播报过滤模型，适配预训练 CAM++"
     )
     args = parser.parse_args()
-    if min(args.filter_epochs, args.speaker_epochs) < 1:
-        parser.error("训练轮数必须为正整数")
+    if min(args.filter_epochs, args.speaker_epochs, args.threads) < 1:
+        parser.error("训练轮数和线程数必须为正整数")
 
-    torch.set_num_threads(min(16, max(4, (os.cpu_count() or 8) // 2)))
+    torch.set_num_threads(args.threads)
+    with contextlib.suppress(RuntimeError):
+        torch.set_num_interop_threads(1)
     settings = get_settings()
     segments, features = load_dataset(args.data_dir)
 
@@ -367,8 +431,27 @@ def main() -> None:
     existing_summary = (
         json.loads(summary_path.read_text(encoding="utf-8")) if summary_path.exists() else {}
     )
+    data_fingerprints = {}
+    for name in ("segments.jsonl", "features.npy", "segments_5973.jsonl", "features_5973.npy"):
+        candidate = args.data_dir / name
+        if candidate.is_file():
+            data_fingerprints[name] = _sha256_file(candidate)
     summary: dict[str, object] = {
         **existing_summary,
+        "reproducibility": {
+            "torch_version": str(torch.__version__),
+            "torch_threads": torch.get_num_threads(),
+            "torch_interop_threads": torch.get_num_interop_threads(),
+            "deterministic_algorithms": torch.are_deterministic_algorithms_enabled(),
+            "filter_seed": 42,
+            "speaker_seed": 100,
+            "data_dir": str(args.data_dir),
+            "data_file_sha256": data_fingerprints,
+            "segment_ids_sha256": hashlib.sha256(
+                "\n".join(s.segment_id for s in segments).encode("utf-8")
+            ).hexdigest(),
+            "segment_count": len(segments),
+        },
         "sample_rate": settings.sample_rate,
         "n_mels": settings.n_mels,
         "n_fft": settings.n_fft,
@@ -409,8 +492,7 @@ def main() -> None:
         json.loads(staged_summary.read_text(encoding="utf-8"))
         staged_files.append((staged_summary, summary_path))
 
-        for src, dst in staged_files:
-            os.replace(src, dst)
+        _publish_staged_files(staged_files, staging / "backup")
 
     print(serialized_summary)
 

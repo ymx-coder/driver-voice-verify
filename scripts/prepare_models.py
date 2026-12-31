@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import shutil
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from urllib.request import urlopen
@@ -31,6 +30,50 @@ def verify(path: Path, expected: str) -> None:
     print(f"{path.name}  SHA-256  {digest}")
 
 
+# 两个指定 ONNX 均远小于此上限；超限即中止，防止异常/被劫持的响应写满磁盘。
+MAX_DOWNLOAD_BYTES = 64 * 1024 * 1024
+_CHUNK_BYTES = 1024 * 1024
+
+
+def _download_verified(url: str, directory: Path, expected_sha256: str, *, name: str) -> Path:
+    """限额流式下载并增量验哈希，写入已打开的临时文件句柄（不按名重开）。
+
+    NamedTemporaryFile 以 O_EXCL 创建；全程使用同一句柄写入，避免关闭后按
+    路径重开时被符号链接替换的窗口。超限或哈希不符立即删除临时文件。
+    """
+    with NamedTemporaryFile(dir=directory, delete=False, suffix=".part") as handle:
+        temp = Path(handle.name)
+        try:
+            digest = hashlib.sha256()
+            total = 0
+            with urlopen(url, timeout=120) as response:
+                declared = response.headers.get("Content-Length")
+                if declared is not None and int(declared) > MAX_DOWNLOAD_BYTES:
+                    raise ValueError(
+                        f"{name} 声明大小 {declared} 字节超过上限 {MAX_DOWNLOAD_BYTES}，已中止下载。"
+                    )
+                while True:
+                    chunk = response.read(_CHUNK_BYTES)
+                    if not chunk:
+                        break
+                    total += len(chunk)
+                    if total > MAX_DOWNLOAD_BYTES:
+                        raise ValueError(
+                            f"{name} 下载超过上限 {MAX_DOWNLOAD_BYTES} 字节，已中止。"
+                        )
+                    digest.update(chunk)
+                    handle.write(chunk)
+            handle.flush()
+            if digest.hexdigest() != expected_sha256:
+                raise ValueError(f"{name} 与指定版本不符，请检查来源或另选空目录。")
+            print(f"{name}  SHA-256  {digest.hexdigest()}")
+            return temp
+        except Exception:
+            handle.close()  # Windows 下句柄未关无法删除临时文件
+            temp.unlink(missing_ok=True)
+            raise
+
+
 def prepare(directory: Path, *, check_only: bool) -> None:
     """下载中断时清除临时文件，避免下次把残缺的模型当作已安装的权重。"""
     directory.mkdir(parents=True, exist_ok=True)
@@ -39,12 +82,8 @@ def prepare(directory: Path, *, check_only: bool) -> None:
         if file.exists() or check_only:
             verify(file, sha256)
             continue
-        with NamedTemporaryFile(dir=directory, delete=False, suffix=".part") as handle:
-            temp = Path(handle.name)
+        temp = _download_verified(url, directory, sha256, name=name)
         try:
-            with urlopen(url, timeout=120) as response, temp.open("wb") as output:
-                shutil.copyfileobj(response, output)
-            verify(temp, sha256)
             temp.replace(file)
         finally:
             temp.unlink(missing_ok=True)

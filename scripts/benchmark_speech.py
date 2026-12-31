@@ -90,6 +90,37 @@ def load_plan(folder: Path) -> tuple[dict[str, Path], list[tuple[str, Path]], di
     return refs, [item for pair in zip(*batches, strict=True) for item in pair], names
 
 
+def sample_composition(folder: Path) -> dict[str, Any]:
+    """汇总延迟样本的截断/补静音构成；旧清单缺字段时按 original_seconds 推导并标注。"""
+    manifest = json.loads((folder / "speech_manifest.json").read_text(encoding="utf-8"))
+    rows = [r for r in manifest if isinstance(r, dict) and r.get("purpose") == "benchmark"]
+    truncated = padded = 0
+    silence_seconds: list[float] = []
+    derived = False
+    for row in rows:
+        if "truncated" in row:
+            truncated += int(bool(row["truncated"]))
+            pad = float(row.get("padded_silence_seconds") or 0.0)
+        else:
+            derived = True
+            original = float(row.get("original_seconds") or SECONDS)
+            truncated += int(original > SECONDS)
+            pad = max(0.0, SECONDS - original)
+        padded += int(pad > 0)
+        silence_seconds.append(pad)
+    return {
+        "benchmark_samples": len(rows),
+        "truncated_samples": truncated,
+        "padded_silence_samples": padded,
+        "mean_padded_silence_seconds": (
+            round(sum(silence_seconds) / len(silence_seconds), 4) if silence_seconds else None
+        ),
+        "max_padded_silence_seconds": round(max(silence_seconds), 4) if silence_seconds else None,
+        "composition_derived_from_original_seconds": derived,
+        "note": "样本统一为 3 秒：超长截尾、短句尾部补静音；补静音比例影响 VAD/过滤提前退出与延迟分位数。",
+    }
+
+
 def measure(
     pipeline: DriverVoiceVerificationPipeline, cases: list[tuple[str, Path]]
 ) -> dict[str, Any]:
@@ -109,6 +140,7 @@ def measure(
                     "locale": target,
                     "duration_ms": round(duration, 6),
                     "compared": response.cosine_similarity is not None,
+                    "decision": getattr(response, "decision", None),
                 }
             )
     completed = [t for t in traces if t["compared"]]
@@ -140,7 +172,16 @@ def report(metrics: dict[str, Any]) -> str:
             "过长录音截尾，短句补静音。样本独立于模型训练与阈值校准，仅用于测量耗时。",
             "",
             f"{metrics['cpu']}，PyTorch {metrics['torch_version']}，计算线程 {metrics['threads']}，ONNX Runtime 单线程。"
-            f"并发 1，预热 {metrics['warmups']} 次。固定双阈值为 0.38 和 0.62。",
+            f"并发 1，预热 {metrics['warmups']} 次。固定双阈值为 0.38 和 0.62，"
+            f"播报过滤阈值为 {metrics.get('filter_threshold', '未记录')}。",
+            "",
+            (
+                f"样本构成：{metrics.get('sample_composition', {}).get('benchmark_samples', metrics['samples'])} 条中"
+                f"截断 {metrics.get('sample_composition', {}).get('truncated_samples', '未知')} 条、"
+                f"尾部补静音 {metrics.get('sample_composition', {}).get('padded_silence_samples', '未知')} 条"
+                f"（平均补静音 {metrics.get('sample_composition', {}).get('mean_padded_silence_seconds', '未知')} 秒）；"
+                "补静音/截断会改变 VAD 与过滤的实际工作量，延迟分位数须结合此构成解读。"
+            ),
             "",
             "从 PyAV 调用 FFmpeg 解码开始，计入 Silero VAD、TinyAudioCNN、通过过滤后的 CAM++ 提取、模板查询和余弦比对。"
             "计时止于本地函数返回，不含模型初始化、注册、网络或复核写入。",
@@ -198,6 +239,7 @@ def run(wav_dir: Path, output_dir: Path, threads: int) -> None:
                 "vad": pipeline.vad.mode,
                 "encoder": pipeline.campp.encoder_id,
                 "filter_threshold": cfg.filter_threshold,
+                "sample_composition": sample_composition(wav_dir),
                 "manifest_sha256": hashlib.sha256(
                     (wav_dir / "speech_manifest.json").read_bytes()
                 ).hexdigest(),

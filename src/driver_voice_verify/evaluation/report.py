@@ -60,6 +60,14 @@ def render_markdown_report(metrics: dict[str, Any]) -> str:
         f"| 导航播报过滤 | {cm['tn']} / {cm['tn'] + cm['fp']} | {_rate(flt['nontarget_filter_rate_pct'])} |",
         f"| 放行片段中自然对话占比 | {cm['tp']} / {cm['tp'] + cm['fp']} | {_rate(flt['natural_speech_precision_pct'])} |",
         "",
+        (
+            f"导航测试片段 {cm['tn'] + cm['fp']} 条来自 "
+            f"{flt.get('independent_sources', {}).get('navigation', '未知')} 个独立底音，"
+            f"逐底音宏平均过滤率为 "
+            f"{_rate(flt.get('navigation_source_level_filter_rate_pct'))}；"
+            "片段级比率分母为复制混音片段数，不等于独立样本数。"
+        ),
+        "",
         "## 片段级声纹核验",
         "",
         "从标注的人声片段构造样本对。每位司机使用首个录音分组中最多4段语音注册，"
@@ -93,6 +101,8 @@ def render_markdown_report(metrics: dict[str, Any]) -> str:
     budget = "达到" if cal["calibrated_operating_point"]["targets_met"] else "未同时达到"
     lines += [
         "",
+        "上表配对取自真值自然语音、未经过播报过滤，误通过率为未过滤口径，"
+        "不是部署链路 FAR；过滤后条件口径见 metrics.json 的 filtered_conditional。",
         f"校准集{budget}误通过率 ≤ 1.2% 和自动误拒率 ≤ 1.0% 的目标。"
         "阈值保存在 [calibration_thresholds.json](./calibration_thresholds.json)，测试时冻结。",
         "",
@@ -106,7 +116,10 @@ def render_markdown_report(metrics: dict[str, Any]) -> str:
         f"其中 {events.get('navigation_missed_by_vad', 0)} 个导航事件未被 VAD 检出，"
         f"{events.get('navigation_filtered_by_model', 0)} 个由过滤模型拦截。",
         "",
-        f"全部录音中有匹配片段的占 {_rate(trips['any_match_trip_rate_pct'])}。"
+        f"全部录音中有匹配片段的占 {_rate(trips['any_match_trip_rate_pct'])}"
+        f"（含未归因窗口；仅归因到真值事件的占 "
+        f"{_rate(trips.get('attributed_any_match_trip_rate_pct'))}，"
+        f"未归因接受窗口 {events.get('unattributed_accept_windows', 0)} 个）。"
         f"含目标司机发声的录音中，司机至少命中一次的占 {_rate(trips['driver_hit_trip_rate_pct'])}"
         f"（{events.get('driver_hit_trips', 0)}/{events.get('trips_with_driver', 0)}）。"
         f"乘客误匹配且司机未命中的录音有 {events.get('passenger_hit_without_driver_hit_trips', 0)} 条。",
@@ -120,6 +133,11 @@ def render_markdown_report(metrics: dict[str, Any]) -> str:
         f"乘客误匹配 {events.get('passenger_accepts', 0)} 次，"
         f"占全部 {events.get('passenger_events', 0)} 个乘客事件的 {_rate(trips['passenger_event_false_accept_rate_pct'])}，"
         f"占完成比对的 {events.get('passenger_compared', 0)} 个乘客事件的 {_rate(trips['passenger_compared_false_accept_rate_pct'])}。"
+        f"异司机事件 {events.get('other_driver_events', 0)} 个，误匹配 "
+        f"{events.get('other_driver_accepts', 0)} 次"
+        f"（{_rate(trips.get('other_driver_event_false_accept_rate_pct'))}）；"
+        f"乘客与异司机合并冒充误接受率为 "
+        f"{_rate(trips.get('imposter_event_false_accept_rate_pct'))}。",
         "同一事件切成多段时依次优先统计匹配、复核、拒绝，未完成比对的另计。",
         "",
         "## 3 秒单条 WAV 耗时",

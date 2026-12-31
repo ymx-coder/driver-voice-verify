@@ -118,21 +118,35 @@ def iter_waveforms(
             ranges[digest].append((left, right))
             row.duration_sec = len(clip) / SAMPLE_RATE
             row.sha256 = digest
-            if row.source_sha256 is None:
-                # 写入源文件 SHA-256 指纹，供防泄漏校验追踪同源音频重编码跨集复用
-                row.source_sha256 = digest
+            if row.source_sha256 is not None and row.source_sha256 != digest:
+                # CSV 自报的源指纹无法核验与本文件的关系，填假哈希即可绕过
+                # 同源泄漏检查；只接受与音频内容计算结果一致的声明。
+                raise ValueError(
+                    f"{row.segment_id} 声明的 source_sha256 与音频文件内容哈希不一致，"
+                    "拒绝信任未核验的源指纹（请删除该列由导入时计算，或填文件本身的 SHA-256）。"
+                )
+            # 写入由音频内容计算的源文件 SHA-256 指纹，供防泄漏校验追踪同源复用
+            row.source_sha256 = digest
         yield clip
 
 
 def import_segments(manifest: Path, output_dir: Path) -> dict[str, object]:
-    """先验证分组再解码。临时文件只含频谱和标注，不另存 PCM。"""
+    """先验证分组再解码；全部校验在 staging 内通过后才一次性发布到目标目录。
+
+    校验（源指纹核验、泄漏检查、特征有限性、元数据回读）任一失败时目标目录
+    保持为空，可修正后直接重导入，不会残留已发布的无效数据集。
+    """
+    output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     if any(output_dir.iterdir()):
         raise FileExistsError("导入需要空目录，已存在的数据不会被覆盖。")
     rows = read_annotations(manifest)
-    with TemporaryDirectory(dir=output_dir) as temp:
-        meta = Path(temp) / "segments.jsonl"
-        features = Path(temp) / "features.npy"
+    # staging 与目标同父目录，保证发布是单次目录重命名而非逐文件搬移。
+    with TemporaryDirectory(dir=output_dir.parent, prefix=".import_staging_") as temp:
+        payload = Path(temp) / "payload"
+        payload.mkdir()
+        meta = payload / "segments.jsonl"
+        features = payload / "features.npy"
         # 16 kHz，3 秒，400 点窗口、320 点帧移，与线上过滤器使用相同特征。
         matrix = np.lib.format.open_memmap(
             features, mode="w+", dtype=np.float16, shape=(len(rows), 64, 149)
@@ -145,6 +159,28 @@ def import_segments(manifest: Path, output_dir: Path) -> dict[str, object]:
         meta.write_text(
             "".join(r.model_dump_json(exclude_none=True) + "\n" for r in rows), encoding="utf-8"
         )
-        for path in (features, meta):
-            path.rename(output_dir / path.name)
-    return verify_no_leakage(rows)
+        # 发布前在 staging 内完成全部校验：源指纹已由内容计算后重跑泄漏检查，
+        # 并回读元数据与特征确认产物自洽。
+        summary = verify_no_leakage(rows)
+        reread = [
+            FileSegment.model_validate_json(line)
+            for line in meta.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        if len(reread) != len(rows):
+            raise ValueError("导入元数据回读条数不一致，已中止发布。")
+        verify_no_leakage(reread)
+        check = np.load(features, mmap_mode="r", allow_pickle=False)
+        try:
+            if check.shape != (len(rows), 64, 149) or not np.isfinite(check).all():
+                raise ValueError("导入特征矩阵形状或有限值校验失败，已中止发布。")
+        finally:
+            del check
+        # 单次重命名发布；失败时恢复空目标目录以便重导入。
+        output_dir.rmdir()
+        try:
+            payload.rename(output_dir)
+        except Exception:
+            output_dir.mkdir(parents=True, exist_ok=True)
+            raise
+    return summary

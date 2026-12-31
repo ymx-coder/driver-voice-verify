@@ -1,3 +1,4 @@
+# 需要 Docker Compose v2.24+（!reset/!override 语法）；旧版请改用独立 compose 文件。
 # 仅供一次性批评测。与服务共用镜像和模型，隔离模板库，也不启动 HTTP 健康探针。
 services:
   voice-verify-api:
@@ -9,7 +10,7 @@ services:
       DATA_DIR: /dataset
       AUDIO_ROOT: /clips
       STORE_DB_PATH: /tmp/eval.sqlite3
-      THRESHOLD_MODE: ${EVAL_MODE:-fixed}
+      THRESHOLD_MODE: ${THRESHOLD_MODE:-${EVAL_MODE:-fixed}}
       APP_ENV: development
       API_AUTH_TOKEN: ""
       REVIEWER_API_TOKEN: ""

@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import json
 import os
+import subprocess
 import sys
 import tempfile
 from datetime import UTC, datetime
@@ -99,6 +100,83 @@ def _atomic_write_text(target: Path, content: str) -> None:
             tmp_path.unlink(missing_ok=True)
 
 
+def _fingerprint_key(path: Path) -> str:
+    """指纹键用相对项目根的完整路径（或绝对路径），避免同名文件互相覆盖。"""
+    resolved = Path(path).resolve()
+    try:
+        return resolved.relative_to(PROJECT_ROOT.resolve()).as_posix()
+    except ValueError:
+        return resolved.as_posix()
+
+
+def _input_fingerprints(settings: Any, ckpt: Path) -> dict[str, str]:
+    """评测前计算全部输入指纹：权重、ONNX、数据、阈值来源文件。"""
+    candidates = [
+        ckpt,
+        ckpt.with_name("train_summary.json"),
+        settings.checkpoints_dir / "calibration_thresholds.json",
+        settings.data_dir / "sample_wavs_manifest.json",
+        settings.data_dir / "dataset_summary.json",
+        settings.data_dir / "segments.jsonl",
+        settings.data_dir / "features.npy",
+        settings.data_dir / "segments_5973.jsonl",
+        settings.data_dir / "features_5973.npy",
+        settings.data_dir / "speakers.json",
+    ]
+    for attr in ("silero_vad_onnx_path", "campp_onnx_path"):
+        value = getattr(settings, attr, "")
+        if value:
+            candidates.append(Path(value))
+    fingerprints: dict[str, str] = {}
+    for path in candidates:
+        if Path(path).is_file():
+            with Path(path).open("rb") as handle:
+                fingerprints[_fingerprint_key(Path(path))] = hashlib.file_digest(
+                    handle, "sha256"
+                ).hexdigest()
+    return fingerprints
+
+
+def _git_commit() -> str | None:
+    try:
+        proc = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=PROJECT_ROOT,
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+    except Exception:
+        return None
+    commit = proc.stdout.strip()
+    return commit if proc.returncode == 0 and commit else None
+
+
+def _evidence_overlap(manifest: dict[str, Any], segments: list) -> dict[str, Any]:
+    """披露 benchmark/trip/片段评测共用源片段的交叠，三组不是独立证据。"""
+    bench_ids = {item.get("segment_id") for item in manifest.get("benchmark_3s_wavs", [])}
+    trip_ids = {
+        event.get("segment_id")
+        for trip in manifest.get("mixed_vad_eval_trips", [])
+        for event in trip.get("ground_truth_intervals", [])
+    }
+    bench_ids.discard(None)
+    trip_ids.discard(None)
+    test_ids = {s.segment_id for s in segments if s.split == "test"}
+    return {
+        "benchmark_segment_ids": len(bench_ids),
+        "trip_event_segment_ids": len(trip_ids),
+        "benchmark_trip_overlap_segment_ids": len(bench_ids & trip_ids),
+        "benchmark_in_test_segments": len(bench_ids & test_ids),
+        "trip_events_in_test_segments": len(trip_ids & test_ids),
+        "note": (
+            "benchmark、trip 与片段级评测共用同一批 test 源片段（交叠数见上），"
+            "三组结果不是相互独立的证据，不得按独立样本合并解读。"
+        ),
+    }
+
+
 def run_all_evaluations(
     *,
     output_dir: Path | None = None,
@@ -155,6 +233,8 @@ def run_all_evaluations(
     if campp.mode == "campp_endpoint":
         raise ValueError("本地 CPU 计时不支持远端声纹服务，请使用本地权重。")
 
+    # 输入指纹在评测开始前计算，评测后复核未被改动（见下方）。
+    fingerprints_before = _input_fingerprints(settings, ckpt)
     cal, test = calibrate_and_eval_speaker_verification(
         campp=campp,
         segments=segments,
@@ -162,6 +242,8 @@ def run_all_evaluations(
         data_dir=settings.data_dir,
         audio_root=resolved_audio_root,
         thresholds_artifact_path=threshold_file,
+        filter_model=filter_model,
+        filter_threshold=settings.filter_threshold,
     )
     filter_metrics = eval_broadcast_filter_on_test(
         filter_model, segments, features, threshold=settings.filter_threshold
@@ -188,31 +270,28 @@ def run_all_evaluations(
         raise RuntimeError("评测期间模型发生降级，结果已作废。")
 
     corpus = corpus_info(settings.data_dir, segments)
-    inputs = [
-        ckpt,
-        ckpt.with_name("train_summary.json"),
-        settings.data_dir / "sample_wavs_manifest.json",
-    ]
-    inputs.extend(
-        settings.data_dir / name
-        for name in (
-            "dataset_summary.json",
-            "segments.jsonl",
-            "features.npy",
-            "segments_5973.jsonl",
-            "features_5973.npy",
+    fingerprints_after = _input_fingerprints(settings, ckpt)
+    if fingerprints_after != fingerprints_before:
+        changed = sorted(
+            key
+            for key in set(fingerprints_before) | set(fingerprints_after)
+            if fingerprints_before.get(key) != fingerprints_after.get(key)
         )
-    )
-    fingerprints = {}
-    for path in inputs:
-        if path.is_file():
-            with path.open("rb") as handle:
-                fingerprints[path.name] = hashlib.file_digest(handle, "sha256").hexdigest()
+        raise RuntimeError(f"评测期间输入文件发生变化，结果作废：{changed}")
+    fingerprints = fingerprints_before
     metrics: dict[str, Any] = {
         "project": "driver-voice-verify",
         "evaluated_at_utc": started.isoformat(),
         "corpus": corpus,
         "input_sha256": fingerprints,
+        "input_fingerprints_computed": "before_evaluation_and_reverified_after",
+        "git_commit": _git_commit(),
+        "filter_threshold": settings.filter_threshold,
+        "filter_threshold_source": (
+            "settings.filter_threshold（默认或 train_summary.json 的 "
+            "val_tuned_filter_threshold，见 config 加载逻辑）"
+        ),
+        "evidence_overlap": _evidence_overlap(manifest, segments),
         "trip_and_benchmark_enrollment": enrollment,
         "verification_mode": {
             "aishell_tts": "public_audio",
@@ -242,30 +321,36 @@ def run_all_evaluations(
         "latency_benchmark_3s_cpu": latency,
     }
     targets_met = bool(cal["calibrated_operating_point"]["targets_met"])
-    calibration_updated = False
-    if save_calibration:
-        if targets_met:
-            calibration_text = threshold_file.read_text(encoding="utf-8")
-            # 确认 JSON 合法后再原子替换线上校准阈值文件
-            json.loads(calibration_text)
-            _atomic_write_text(
-                settings.checkpoints_dir / "calibration_thresholds.json",
-                calibration_text,
-            )
-            calibration_updated = True
-        else:
-            print(
-                "[警告] 本次校准未同时达到 FAR/FRR 目标（targets_met=False），"
-                "已跳过更新 checkpoints/calibration_thresholds.json。",
-                flush=True,
-            )
-    metrics["calibration_checkpoint_updated"] = calibration_updated
+    calibration_planned = bool(save_calibration and targets_met)
+    if save_calibration and not targets_met:
+        print(
+            "[警告] 本次校准未同时达到 FAR/FRR 目标（targets_met=False），"
+            "已跳过更新 checkpoints/calibration_thresholds.json。",
+            flush=True,
+        )
+    # 先把评测证据（metrics + 报告）完整落盘，再更新线上阈值：
+    # 报告生成/落盘失败时线上阈值保持原样，不会出现无证据的阈值替换。
+    metrics["calibration_checkpoint_updated"] = False
+    metrics["calibration_checkpoint_update_planned"] = calibration_planned
     report = render_markdown_report(metrics)
     _atomic_write_text(
         output / "metrics.json",
         json.dumps(metrics, ensure_ascii=False, indent=2, allow_nan=False) + "\n",
     )
     _atomic_write_text(output / "eval_report.md", report)
+    if calibration_planned:
+        calibration_text = threshold_file.read_text(encoding="utf-8")
+        json.loads(calibration_text)
+        _atomic_write_text(
+            settings.checkpoints_dir / "calibration_thresholds.json",
+            calibration_text,
+        )
+        metrics["calibration_checkpoint_updated"] = True
+        # 阈值已更新后回写证据中的标记；此步失败时证据仍在且标注 planned。
+        _atomic_write_text(
+            output / "metrics.json",
+            json.dumps(metrics, ensure_ascii=False, indent=2, allow_nan=False) + "\n",
+        )
     print(f"评测结果已保存到 {output.resolve()}")
     return metrics
 

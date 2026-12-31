@@ -120,8 +120,16 @@ def load_manifest(
             if prev_start is not None and start_sec < prev_start:
                 raise ValueError("ground_truth_intervals 必须按开始时间升序排列。")
             prev_start = float(start_sec)
-            if "is_natural_speech" in event and int(event["is_natural_speech"]) != int(
-                role != "nav_tts"
+            # 字段契约统一：缺失时按角色补齐，存在时必须是 0/1 整数且与角色一致，
+            # 避免评测阶段直接取键 KeyError 或字符串/布尔值被静默接受。
+            expected_natural = int(role != "nav_tts")
+            if "is_natural_speech" not in event or event["is_natural_speech"] is None:
+                event["is_natural_speech"] = expected_natural
+            elif (
+                isinstance(event["is_natural_speech"], bool)
+                or not isinstance(event["is_natural_speech"], int)
+                or event["is_natural_speech"] not in (0, 1)
+                or event["is_natural_speech"] != expected_natural
             ):
                 raise ValueError("ground_truth_intervals 中 is_natural_speech 与角色不符。")
             origin = test.get(event.get("segment_id"))
@@ -154,6 +162,22 @@ def enroll_test_drivers(
     }
     probes = benchmark_ids | trip_ids
     excluded = {s.recording_id for s in segments if s.segment_id in probes}
+    # 同源副本（重编码/加噪/裁剪）即使 recording_id 不同也不得进注册池：
+    # 按探测片段的 source_sha256 全量排除，并纳入清单事件自带的源指纹。
+    excluded_sources = {
+        source
+        for s in segments
+        if s.segment_id in probes
+        for source in [getattr(s, "source_sha256", None)]
+        if source
+    }
+    for trip in manifest["mixed_vad_eval_trips"]:
+        for event in trip["ground_truth_intervals"]:
+            if event.get("source_sha256"):
+                excluded_sources.add(event["source_sha256"])
+    for item in manifest["benchmark_3s_wavs"]:
+        if item.get("source_sha256"):
+            excluded_sources.add(item["source_sha256"])
     enrolled = {}
     drivers = {item["target_driver_id"] for item in manifest["mixed_vad_eval_trips"]}
     drivers.update(
@@ -165,7 +189,11 @@ def enroll_test_drivers(
         indices = [
             i
             for i, s in enumerate(segments)
-            if s.split == "test" and s.speaker_id == driver and s.recording_id not in excluded
+            if s.split == "test"
+            and s.speaker_id == driver
+            and s.segment_id not in probes
+            and s.recording_id not in excluded
+            and getattr(s, "source_sha256", None) not in excluded_sources
         ][:4]
         if not indices:
             raise ValueError(f"没有可独立注册的司机片段 {driver}")
@@ -213,6 +241,13 @@ def eval_end_to_end_vad_trips(
         "trips_with_driver": 0,
         "driver_hit_trips": 0,
         "passenger_hit_without_driver_hit_trips": 0,
+        "other_driver_events": 0,
+        "other_driver_compared": 0,
+        "other_driver_accepts": 0,
+        "navigation_accepts": 0,
+        "any_match_trips_attributed": 0,
+        "unattributed_accept_windows": 0,
+        "trips_with_unattributed_accept": 0,
     }
     for trip in trips:
         path: Path = trip["path"]
@@ -221,6 +256,7 @@ def eval_end_to_end_vad_trips(
         )
         counts["any_match_trips"] += int(response.overall_decision == "ACCEPT_MATCH")
         driver_present = driver_hit = passenger_hit = False
+        attributed_accept = False
 
         gt_events = trip["ground_truth_intervals"]
         # 阶段 1：先将每个预测窗口唯一归属给交叠占比超过 50% 的主交叠真值事件，防止跨多人窗口重复计数
@@ -238,6 +274,16 @@ def eval_end_to_end_vad_trips(
                     best_idx = idx
             if best_idx is not None and best_shared > 0.5 * seg_dur:
                 assigned_windows[best_idx].append(seg)
+        # 未归因接受窗口：交叠 ≤50%（静音/跨事件/异司机碎片）却被 ACCEPT，
+        # 不得冒充事件级命中；单独计数并与归因命中率分开报告。
+        assigned_ids = {id(s) for windows in assigned_windows for s in windows}
+        unattributed_accepts = [
+            s
+            for s in response.segments
+            if s.decision == "ACCEPT_MATCH" and id(s) not in assigned_ids
+        ]
+        counts["unattributed_accept_windows"] += len(unattributed_accepts)
+        counts["trips_with_unattributed_accept"] += int(bool(unattributed_accepts))
 
         # 阶段 2：按同一事件全部归属窗口的时间并集覆盖率（≥45%）判断是否检出，避免长事件被切分漏算
         for idx, event in enumerate(gt_events):
@@ -255,7 +301,10 @@ def eval_end_to_end_vad_trips(
             passed = any(s.passed_broadcast_filter for s in matches)
             counts["detected"] += int(bool(matches))
             counts["events"] += 1
-            if event["is_natural_speech"]:
+            if any(s.decision == "ACCEPT_MATCH" for s in matches):
+                attributed_accept = True
+            is_natural = event.get("is_natural_speech", int(event["speaker_role"] != "nav_tts"))
+            if is_natural:
                 counts["natural"] += 1
                 counts["natural_passed"] += int(passed)
                 # 同一事件被切成多段时，按匹配、待复核、拒绝的优先级只计一次。
@@ -267,6 +316,13 @@ def eval_end_to_end_vad_trips(
                     counts["passenger_events"] += 1
                     counts["passenger_compared"] += int(compared)
                     counts["passenger_accepts"] += int(accepted)
+                elif event["speaker_role"] == "driver" and (
+                    event["speaker_id"] != trip["target_driver_id"]
+                ):
+                    # 异司机事件是冒充者样本，必须进误接受分母。
+                    counts["other_driver_events"] += 1
+                    counts["other_driver_compared"] += int(compared)
+                    counts["other_driver_accepts"] += int(accepted)
                 elif event["speaker_id"] == trip["target_driver_id"]:
                     driver_present = True
                     driver_hit |= accepted
@@ -284,9 +340,13 @@ def eval_end_to_end_vad_trips(
             else:
                 missed_by_vad = not matches
                 counts["navigation"] += 1
+                counts["navigation_accepts"] += int(
+                    any(s.decision == "ACCEPT_MATCH" for s in matches)
+                )
                 counts["navigation_missed_by_vad"] += int(missed_by_vad)
                 counts["navigation_filtered_by_model"] += int((not missed_by_vad) and (not passed))
                 counts["navigation_blocked"] += int(not passed)
+        counts["any_match_trips_attributed"] += int(attributed_accept)
         counts["trips_with_driver"] += int(driver_present)
         counts["driver_hit_trips"] += int(driver_hit)
         counts["passenger_hit_without_driver_hit_trips"] += int(passenger_hit and not driver_hit)
@@ -313,6 +373,32 @@ def eval_end_to_end_vad_trips(
         ),
         "passenger_compared_false_accept_rate_pct": _pct(
             counts["passenger_accepts"], counts["passenger_compared"]
+        ),
+        "other_driver_event_false_accept_rate_pct": _pct(
+            counts["other_driver_accepts"], counts["other_driver_events"]
+        ),
+        "other_driver_compared_false_accept_rate_pct": _pct(
+            counts["other_driver_accepts"], counts["other_driver_compared"]
+        ),
+        # 全部冒充者（乘客 + 异司机）合并误接受率，异司机不再被漏出分母。
+        "imposter_event_false_accept_rate_pct": _pct(
+            counts["passenger_accepts"] + counts["other_driver_accepts"],
+            counts["passenger_events"] + counts["other_driver_events"],
+        ),
+        "imposter_compared_false_accept_rate_pct": _pct(
+            counts["passenger_accepts"] + counts["other_driver_accepts"],
+            counts["passenger_compared"] + counts["other_driver_compared"],
+        ),
+        "navigation_event_false_accept_rate_pct": _pct(
+            counts["navigation_accepts"], counts["navigation"]
+        ),
+        # any_match 含未归因窗口触发；归因口径单独给出，两者差即未归因贡献。
+        "attributed_any_match_trip_rate_pct": _pct(
+            counts["any_match_trips_attributed"], len(trips)
+        ),
+        "any_match_scope_note": (
+            "any_match_trip_rate_pct 由整段 overall_decision 触发，含交叠≤50% 的"
+            "未归因窗口；attributed_any_match_trip_rate_pct 仅计归因到真值事件的接受。"
         ),
     }
 

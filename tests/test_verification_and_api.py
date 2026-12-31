@@ -196,10 +196,11 @@ def test_fastapi_enroll_verify_and_review_workflow(tmp_path: Path) -> None:
             files={"file": ("trip.wav", wav_bytes, "audio/wav")},
         )
         assert excluded.status_code == 200
-        assert excluded.json()["segments"] == []
+        # bug57：全 overlap 区分 ALL_OVERLAP 原因码，降级人工复核并建单
         assert excluded.json()["excluded_overlap_count"] == 1
-        assert excluded.json()["overall_decision"] == "FILTERED_NON_TARGET"
-        assert pipe.store.list_review_tickets() == []
+        assert excluded.json()["overall_decision"] == "MANUAL_REVIEW"
+        assert "ALL_OVERLAP" in excluded.json()["segments"][0]["review_note"]
+        assert len(pipe.store.list_review_tickets()) == 1
 
 
 def test_silent_input_does_not_enter_speaker_verification(tmp_path: Path) -> None:

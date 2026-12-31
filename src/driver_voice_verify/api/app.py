@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hmac
+import re
 import time
 import uuid
 from collections.abc import AsyncIterator
@@ -29,7 +30,12 @@ from fastapi import Path as FastAPIPath
 from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
-from driver_voice_verify.config import Settings, get_settings
+from driver_voice_verify.config import (
+    Settings,
+    get_settings,
+    secret_value,
+    validate_production_secrets,
+)
 from driver_voice_verify.exceptions import VoiceVerifyError
 from driver_voice_verify.logging_utils import setup_logging
 from driver_voice_verify.schemas import (
@@ -47,7 +53,20 @@ from driver_voice_verify.verification.trip_review import (
 )
 
 DRIVER_ID_PATTERN = r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{1,63}$"
+TRIP_ID_PATTERN = r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{1,79}$"
+TICKET_ID_PATTERN = r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{1,79}$"
 MAX_ENROLL_FILES = 16
+MAX_OVERLAP_INTERVALS = 64
+MAX_PAGE_OFFSET = 1_000_000
+_REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+
+
+def _sanitize_request_id(raw: str | None) -> str:
+    """X-Request-ID 只采纳短 ASCII 标识（bug 27）：中文/超长/控制字符一律换新 ID，
+    避免已落库的请求因响应头非 latin-1 编码失败变 500，也避免超长回显。"""
+    if raw and _REQUEST_ID_RE.fullmatch(raw):
+        return raw
+    return f"vreq-{uuid.uuid4().hex[:10]}"
 
 
 @dataclass
@@ -73,7 +92,9 @@ class VerifyTelemetry:
 
 class ResolveReviewRequest(BaseModel):
     resolution: Literal["CONFIRMED_MATCH", "CONFIRMED_MISMATCH"]
-    reviewer_id: str = Field(..., min_length=2, max_length=64)
+    # 配置了复核 token 时身份由服务端绑定，body 里可省略；若提供必须与绑定身份一致，
+    # 不再静默忽略（bug 50）。未配置 token 的开发模式下必填。
+    reviewer_id: str | None = Field(default=None, pattern=DRIVER_ID_PATTERN)
 
 
 def create_app(
@@ -82,13 +103,39 @@ def create_app(
     pipeline: DriverVoiceVerificationPipeline | None = None,
 ) -> FastAPI:
     """创建应用。测试可以注入临时模板库和指定的核验管线。"""
-    cfg = settings or (pipeline.settings if pipeline else get_settings())
-    if (
-        cfg.app_env == "production"
-        and cfg.template_encryption_key.strip() == cfg.api_auth_token.strip()
-    ):
-        raise ValueError("生产环境禁止将 TEMPLATE_ENCRYPTION_KEY 与 API_AUTH_TOKEN 设为相同值。")
-    logger = setup_logging(cfg.log_level)
+    pipe_settings = getattr(pipeline, "settings", None) if pipeline is not None else None
+    cfg = settings or pipe_settings or get_settings()
+    # 外层 settings 与 pipeline.settings 必须一致（bug 28）：鉴权、加密、阈值、DB
+    # 不能各取一份，否则可用开发 settings 的鉴权配生产 pipeline（或反之）绕过密钥检查。
+    if settings is not None and pipe_settings is not None and settings is not pipe_settings:
+        mismatched = []
+        for field_name in (
+            "app_env",
+            "reviewer_id",
+            "store_db_path",
+            "campp_endpoint_url",
+            "review_llm_base_url",
+            "verify_reject_threshold",
+            "verify_accept_threshold",
+            "filter_threshold",
+        ):
+            if getattr(settings, field_name, None) != getattr(pipe_settings, field_name, None):
+                mismatched.append(field_name)
+        for field_name in ("api_auth_token", "reviewer_api_token", "template_encryption_key"):
+            if secret_value(getattr(settings, field_name, None)) != secret_value(
+                getattr(pipe_settings, field_name, None)
+            ):
+                mismatched.append(field_name)
+        if mismatched:
+            raise ValueError(
+                "create_app 的 settings 与 pipeline.settings 不一致: " + ", ".join(mismatched)
+            )
+    # 构造后字段可能被改写，两份配置都复核生产凭据边界。
+    validate_production_secrets(cfg)
+    if pipe_settings is not None and pipe_settings is not cfg:
+        validate_production_secrets(pipe_settings)
+    # 每个 app 实例独立子 logger，级别互不踩踏（bug 51）。
+    logger = setup_logging(cfg.log_level, name=f"driver_voice_verify.app.{uuid.uuid4().hex[:8]}")
     # 延迟模型加载与 SQLite 建表，导入应用工厂不访问驾驶员数据库。
     pipe: DriverVoiceVerificationPipeline
     reviews: TripReviews
@@ -104,6 +151,12 @@ def create_app(
             partial(DriverVoiceVerificationPipeline, settings=cfg)
         )
         app_instance.state.pipeline = pipe
+        # 注入的 store 加密状态必须与配置一致，防止生产密钥已配但模板明文落库。
+        store_encryption = getattr(pipe.store, "encryption_enabled", None)
+        if store_encryption is not None and bool(store_encryption) != bool(
+            secret_value(cfg.template_encryption_key)
+        ):
+            raise ValueError("模板库加密状态与 TEMPLATE_ENCRYPTION_KEY 配置不一致。")
         reviews = await to_thread.run_sync(TripReviews, pipe.store.db_path)
         app_instance.state.ready = True
         logger.info(
@@ -129,10 +182,14 @@ def create_app(
 
     @app.middleware("http")
     async def trace_middleware(request: Request, call_next: Any) -> Any:
-        if not app.state.ready and request.url.path != "/healthz":
-            return JSONResponse(status_code=503, content={"ready": False})
-        request_id = request.headers.get("X-Request-ID") or f"vreq-{uuid.uuid4().hex[:10]}"
+        request_id = _sanitize_request_id(request.headers.get("X-Request-ID"))
         request.state.request_id = request_id
+        if not app.state.ready and request.url.path != "/healthz":
+            return JSONResponse(
+                status_code=503,
+                content={"ready": False, "request_id": request_id},
+                headers={"X-Request-ID": request_id},
+            )
         telemetry.requests_total += 1
         t0 = time.perf_counter()
         response = await call_next(request)
@@ -169,7 +226,7 @@ def create_app(
         )
 
     def require_api_auth(authorization: str | None = Header(default=None)) -> None:
-        expected = cfg.api_auth_token.strip()
+        expected = secret_value(cfg.api_auth_token)
         if not expected:
             return
         if not authorization or not authorization.lower().startswith("bearer "):
@@ -182,9 +239,9 @@ def create_app(
     AuthDep = Depends(require_api_auth)
 
     def reviewer(authorization: str | None = Header(default=None)) -> str:
-        expected = cfg.reviewer_api_token.strip()
+        expected = secret_value(cfg.reviewer_api_token)
         if not expected:
-            if cfg.app_env == "development" and not cfg.api_auth_token.strip():
+            if cfg.app_env == "development" and not secret_value(cfg.api_auth_token):
                 return "demo-reviewer"
             raise HTTPException(status_code=403, detail="尚未配置复核员身份")
         scheme, _, supplied = (authorization or "").partition(" ")
@@ -219,8 +276,8 @@ def create_app(
             "thresholds_source": pipe.thresholds_source,
             "filter_threshold": cfg.filter_threshold,
             "encoder_id": pipe.campp.encoder_id,
-            "auth_enabled": bool(cfg.api_auth_token.strip()),
-            "reviewer_auth_enabled": bool(cfg.reviewer_api_token.strip()),
+            "auth_enabled": bool(secret_value(cfg.api_auth_token)),
+            "reviewer_auth_enabled": bool(secret_value(cfg.reviewer_api_token)),
             "template_encryption_enabled": pipe.store.encryption_enabled,
             "thresholds": {
                 "reject": pipe.reject_threshold,
@@ -245,9 +302,23 @@ def create_app(
             overlaps = spans.validate_json(value)
         except ValidationError as exc:
             raise HTTPException(status_code=422, detail="请传入含起止时间的重叠区间数组") from exc
+        if len(overlaps) > MAX_OVERLAP_INTERVALS:
+            raise HTTPException(status_code=422, detail=f"重叠区间最多 {MAX_OVERLAP_INTERVALS} 个")
         if any(iv.end_sec > cfg.max_audio_duration_seconds + 0.05 for iv in overlaps):
             raise HTTPException(status_code=422, detail="重叠区间超出录音时长上限")
-        return overlaps
+        # 去重并合并重叠/相邻区间（bug 45），防止重复区间灌水 excluded_overlap_count。
+        merged: list[SpeechInterval] = []
+        for iv in sorted(overlaps, key=lambda item: (item.start_sec, item.end_sec)):
+            if merged and iv.start_sec <= merged[-1].end_sec:
+                last = merged[-1]
+                merged[-1] = SpeechInterval(
+                    start_sec=last.start_sec,
+                    end_sec=max(last.end_sec, iv.end_sec),
+                    confidence=max(last.confidence, iv.confidence),
+                )
+            else:
+                merged.append(iv)
+        return merged
 
     @app.post("/api/v1/trip-reviews", status_code=201, tags=["trip-review"], dependencies=[AuthDep])
     async def open_trip_review(
@@ -300,7 +371,7 @@ def create_app(
     def pending_trips(
         response: Response,
         limit: int = Query(default=50, ge=1, le=200),
-        offset: int = Query(default=0, ge=0),
+        offset: int = Query(default=0, ge=0, le=MAX_PAGE_OFFSET),
     ) -> list[dict]:
         items, total = reviews.pending(limit, offset=offset)
         response.headers["X-Total-Count"] = str(total)
@@ -308,11 +379,17 @@ def create_app(
         return items
 
     @app.get("/api/v1/trip-reviews/{trip_id}", tags=["trip-review"], dependencies=[ReviewerDep])
-    def trip_details(trip_id: str) -> dict:
+    def trip_details(
+        trip_id: Annotated[str, FastAPIPath(pattern=TRIP_ID_PATTERN)],
+    ) -> dict:
         return reviews.get(trip_id)
 
     @app.post("/api/v1/trip-reviews/{trip_id}/actions", tags=["trip-review"])
-    def review_trip(trip_id: str, body: ReviewAction, actor: str = ReviewerDep) -> dict:
+    def review_trip(
+        trip_id: Annotated[str, FastAPIPath(pattern=TRIP_ID_PATTERN)],
+        body: ReviewAction,
+        actor: str = ReviewerDep,
+    ) -> dict:
         return reviews.act(trip_id, body, actor)
 
     @app.post(
@@ -345,6 +422,12 @@ def create_app(
     def api_delete_driver(
         driver_id: Annotated[str, FastAPIPath(pattern=DRIVER_ID_PATTERN)],
     ) -> dict[str, Any]:
+        detailed = getattr(pipe.store, "delete_driver_detailed", None)
+        if detailed is not None:
+            result = detailed(driver_id)
+            if result["status"] == "not_found":
+                raise HTTPException(status_code=404, detail=f"司机声纹模板不存在: {driver_id}")
+            return {"driver_id": driver_id, "deleted": True, **result}
         deleted = pipe.store.delete_driver(driver_id)
         if not deleted:
             raise HTTPException(status_code=404, detail=f"司机声纹模板不存在: {driver_id}")
@@ -391,10 +474,20 @@ def create_app(
         dependencies=[ReviewerDep],
     )
     def api_list_reviews(
-        status: str | None = Query(default="PENDING"),
+        response: Response,
+        status: Literal["PENDING", "CONFIRMED_MATCH", "CONFIRMED_MISMATCH", "ALL"] = Query(
+            default="PENDING"
+        ),
         limit: int = Query(default=50, ge=1, le=200),
+        offset: int = Query(default=0, ge=0, le=MAX_PAGE_OFFSET),
     ) -> list[ReviewTicket]:
-        return pipe.store.list_review_tickets(status=status, limit=limit)
+        # 片段级复核队列分页 + 总数头（bug 29），最旧工单可经 offset 到达。
+        items, total = pipe.store.list_review_tickets_page(
+            status=None if status == "ALL" else status, limit=limit, offset=offset
+        )
+        response.headers["X-Total-Count"] = str(total)
+        response.headers["X-Has-More"] = "true" if offset + len(items) < total else "false"
+        return items
 
     @app.post(
         "/api/v1/reviews/{ticket_id}/resolve",
@@ -402,14 +495,24 @@ def create_app(
         tags=["manual-review"],
     )
     def api_resolve_review(
-        ticket_id: str,
+        ticket_id: Annotated[str, FastAPIPath(pattern=TICKET_ID_PATTERN)],
         body: ResolveReviewRequest,
         actor: str = ReviewerDep,
     ) -> ReviewTicket:
+        if secret_value(cfg.reviewer_api_token):
+            if body.reviewer_id is not None and body.reviewer_id != actor:
+                raise HTTPException(
+                    status_code=422, detail="reviewer_id 与服务端绑定复核身份不一致"
+                )
+            reviewer_id = actor
+        else:
+            if body.reviewer_id is None:
+                raise HTTPException(status_code=422, detail="缺少 reviewer_id")
+            reviewer_id = body.reviewer_id
         resolved = pipe.store.resolve_review_ticket(
             ticket_id=ticket_id,
             resolution=body.resolution,
-            reviewer_id=actor if cfg.reviewer_api_token.strip() else body.reviewer_id,
+            reviewer_id=reviewer_id,
         )
         if resolved is None:
             raise HTTPException(status_code=404, detail=f"复核工单不存在: {ticket_id}")
