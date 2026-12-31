@@ -78,11 +78,13 @@ def _publish_staged_files(staged_files: list[tuple[Path, Path]], backup_dir: Pat
         for src, dst in staged_files:
             if dst.exists():
                 backup = backup_dir / dst.name
-                os.replace(dst, backup)
+                # Register rollback paths before replace: an interruption
+                # can be delivered immediately after a successful rename.
                 backups.append((backup, dst))
-            os.replace(src, dst)
+                os.replace(dst, backup)
             published.append(dst)
-    except Exception:
+            os.replace(src, dst)
+    except BaseException:
         for dst in published:
             dst.unlink(missing_ok=True)
         for backup, dst in backups:

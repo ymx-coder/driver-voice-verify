@@ -69,7 +69,8 @@ def _publish_evidence(stage: Path, output: Path, names: tuple[str, ...]) -> None
             target = output / name
             (stage / name).rename(target)
             published.append(target)
-    except Exception:
+    except BaseException:
+        # Interrupted publication must roll back partial output as well.
         for target in published:
             target.unlink(missing_ok=True)
         raise
@@ -128,45 +129,42 @@ def verify_replay(data_dir: Path, clips_root: Path, replay: Path, output: Path) 
         raise FileExistsError("证据输出目录非空，请指定空目录，已有报告将原样保留。")
     # 证据先全部写入 staging 并校验，再一次性发布；中途失败不留半套证据，
     # 输出目录保持为空可直接重跑（不再要求人工清理半成品）。
-    staging = TemporaryDirectory(dir=output, prefix=".evidence_staging_")
-    stage = Path(staging.name)
-    traces = stage / "source_hashes.tsv"
-    with traces.open("x", encoding="utf-8", newline="\n") as out:
-        out.write("segment_id\tsplit\tsource_sha256\tclip_sha256\n")
-        out.writelines(auditable)
-    with (stage / "sample_wavs_manifest.json").open("x", encoding="utf-8") as out:
-        json.dump(manifest, out, indent=2, ensure_ascii=False)
-    summary = {
-        "checked_at_utc": datetime.now(UTC).isoformat(),
-        "scope": "Local source files, byte-identical WAV replay. No claim about original recording sessions.",
-        "metadata_sha256": fingerprint(data_dir / "segments.jsonl"),
-        "features_sha256": fingerprint(data_dir / "features.npy"),
-        "source_hashes_tsv_sha256": fingerprint(traces),
-        "replay_integrity": integrity,
-        "unique_source_files": by_split,
-        "identical_clip_wavs": len(rows),
-        "identical_benchmark_wavs": len(manifest["benchmark_3s_wavs"]),
-        "identical_trip_wavs": len(manifest["mixed_vad_eval_trips"]),
-        "attributed_trip_events": events,
-        "feature_rows_within_tolerance": len(rows),
-        "feature_atol": 1e-5,
-        "feature_rtol": 0.001,
-        "identical_feature_rows": identical,
-        "maximum_feature_difference": max_delta,
-        # 与已交付 summary 同字段：重放生成的富化元数据（segments.jsonl）指纹。
-        "enriched_metadata_sha256": fingerprint(rendered / "segments.jsonl"),
-        "navigation_pool_sizes": infer_nav_pool_sizes_from_segments(
-            data_dir / "segments.jsonl"
-        ),
-    }
-    with (stage / "summary.json").open("x", encoding="utf-8") as out:
-        json.dump(summary, out, indent=2, ensure_ascii=False)
-    try:
+    with TemporaryDirectory(dir=output, prefix=".evidence_staging_") as staging:
+        stage = Path(staging)
+        traces = stage / "source_hashes.tsv"
+        with traces.open("x", encoding="utf-8", newline="\n") as out:
+            out.write("segment_id\tsplit\tsource_sha256\tclip_sha256\n")
+            out.writelines(auditable)
+        with (stage / "sample_wavs_manifest.json").open("x", encoding="utf-8") as out:
+            json.dump(manifest, out, indent=2, ensure_ascii=False)
+        summary = {
+            "checked_at_utc": datetime.now(UTC).isoformat(),
+            "scope": "Local source files, byte-identical WAV replay. No claim about original recording sessions.",
+            "metadata_sha256": fingerprint(data_dir / "segments.jsonl"),
+            "features_sha256": fingerprint(data_dir / "features.npy"),
+            "source_hashes_tsv_sha256": fingerprint(traces),
+            "replay_integrity": integrity,
+            "unique_source_files": by_split,
+            "identical_clip_wavs": len(rows),
+            "identical_benchmark_wavs": len(manifest["benchmark_3s_wavs"]),
+            "identical_trip_wavs": len(manifest["mixed_vad_eval_trips"]),
+            "attributed_trip_events": events,
+            "feature_rows_within_tolerance": len(rows),
+            "feature_atol": 1e-5,
+            "feature_rtol": 0.001,
+            "identical_feature_rows": identical,
+            "maximum_feature_difference": max_delta,
+            # 与已交付 summary 同字段：重放生成的富化元数据（segments.jsonl）指纹。
+            "enriched_metadata_sha256": fingerprint(rendered / "segments.jsonl"),
+            "navigation_pool_sizes": infer_nav_pool_sizes_from_segments(
+                data_dir / "segments.jsonl"
+            ),
+        }
+        with (stage / "summary.json").open("x", encoding="utf-8") as out:
+            json.dump(summary, out, indent=2, ensure_ascii=False)
         _publish_evidence(
             stage, output, ("source_hashes.tsv", "sample_wavs_manifest.json", "summary.json")
         )
-    finally:
-        staging.cleanup()
     return summary
 
 

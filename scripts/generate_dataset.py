@@ -30,7 +30,11 @@ from driver_voice_verify.audio import (  # noqa: E402
 )
 from driver_voice_verify.config import get_settings  # noqa: E402
 from driver_voice_verify.data import build_grouped_5973_dataset, verify_no_leakage  # noqa: E402
-from driver_voice_verify.data.corpus import restore_waveform  # noqa: E402
+from driver_voice_verify.data.corpus import (  # noqa: E402
+    EXPECTED_FRAMES,
+    EXPECTED_MEL_BANDS,
+    restore_waveform,
+)
 
 
 def _check_output_dir_conflict(output_dir: Path, *, force: bool = False) -> None:
@@ -43,6 +47,8 @@ def _check_output_dir_conflict(output_dir: Path, *, force: bool = False) -> None
         return
     if not output_dir.is_dir():
         raise FileExistsError(f"目标输出路径已存在且不是目录: {output_dir}")
+    if force:
+        return
     conflicts = [name for name in ("segments.jsonl", "features.npy") if (output_dir / name).exists()]
     if conflicts and not force:
         raise FileExistsError(
@@ -59,6 +65,26 @@ def _check_output_dir_conflict(output_dir: Path, *, force: bool = False) -> None
         "sample_wavs",
     }
     foreign = sorted(entry.name for entry in output_dir.iterdir() if entry.name not in own_entries)
+    sample_dir = output_dir / "sample_wavs"
+    if sample_dir.exists():
+        if not sample_dir.is_dir():
+            foreign.append("sample_wavs")
+        else:
+            known = set()
+            manifest = output_dir / "sample_wavs_manifest.json"
+            try:
+                content = json.loads(manifest.read_text(encoding="utf-8"))
+                for key in ("benchmark_3s_wavs", "mixed_vad_eval_trips"):
+                    known.update(Path(item["path"]).name for item in content[key])
+            except (OSError, ValueError, KeyError, TypeError):
+                # An incomplete or unreadable manifest cannot prove ownership.
+                known = set()
+            foreign.extend(
+                f"sample_wavs/{entry.name}"
+                for entry in sample_dir.iterdir()
+                if not entry.is_file() or entry.name not in known
+            )
+    foreign.sort()
     if foreign and not force:
         raise FileExistsError(
             f"目标目录 {output_dir} 包含非本工具生成的文件（{', '.join(foreign[:10])}"
@@ -117,6 +143,11 @@ def generate_dataset(
             target_samples=int(settings.sample_rate * settings.segment_seconds),
         )
         n_total = len(segments)
+        if first_mel.shape != (EXPECTED_MEL_BANDS, EXPECTED_FRAMES):
+            raise ValueError(
+                f"合成数据集需使用 {EXPECTED_MEL_BANDS}x{EXPECTED_FRAMES} 特征，"
+                f"当前声学配置产生 {first_mel.shape}，请恢复兼容配置。"
+            )
         n_mels, n_frames = first_mel.shape
         features = np.empty((n_total, n_mels, n_frames), dtype=np.float16)
         features[0] = first_mel.astype(np.float16)
@@ -276,6 +307,7 @@ def generate_dataset(
         )
 
         # 全部产物完整写完后再原子切换发布至目标目录
+        _check_output_dir_conflict(output_dir, force=force)
         _atomic_publish_dir(staging_dir, output_dir, tmp_root_path)
     return summary
 

@@ -146,16 +146,18 @@ class TinyAudioCNN(nn.Module):
         全程持锁：mode 切换与前向对并发线程原子可见。
         """
         with _model_lock(self):
-            was_training = self.training
-            if was_training:
-                self.eval()
+            modes = [(module, module.training) for module in self.modules()]
             try:
+                if any(training for _, training in modes):
+                    self.eval()
                 logits = self.forward(log_mel_tensor)
                 probs = torch.softmax(logits, dim=-1)
                 return probs[:, 1]
             finally:
-                if was_training:
-                    self.train()
+                # Preserve mixed modes (e.g. BatchNorm kept in eval for
+                # fine-tuning), not just the outer module's training flag.
+                for module, training in modes:
+                    module.training = training
 
 
 def count_residual_blocks(model: nn.Module) -> int:
