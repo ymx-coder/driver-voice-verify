@@ -29,6 +29,25 @@ class ReviewLLMClient(ABC):
     ) -> str:
         """生成人工复核摘要提示。"""
 
+    def generate_review_note_with_source(
+        self,
+        *,
+        driver_id: str,
+        cosine_similarity: float,
+        natural_speech_prob: float,
+        reject_threshold: float,
+        accept_threshold: float,
+    ) -> tuple[str, str]:
+        """返回 (复核摘要文本, 本次实际来源模式)，避免多次请求之间互相污染实例状态。"""
+        note = self.generate_review_note(
+            driver_id=driver_id,
+            cosine_similarity=cosine_similarity,
+            natural_speech_prob=natural_speech_prob,
+            reject_threshold=reject_threshold,
+            accept_threshold=accept_threshold,
+        )
+        return note, self.mode
+
 
 class MockReviewLLMClient(ReviewLLMClient):
     """离线确定性复核摘要生成器（mock 模式）。"""
@@ -54,7 +73,7 @@ class MockReviewLLMClient(ReviewLLMClient):
 
 
 class OpenAICompatibleReviewLLMClient(ReviewLLMClient):
-    """对接 OpenAI-compatible / vLLM `/v1/chat/completions`，失败自动回退 Mock。"""
+    """对接 OpenAI-compatible / vLLM `/v1/chat/completions`，失败或空响应时按次独立回退 Mock。"""
 
     def __init__(
         self,
@@ -63,16 +82,24 @@ class OpenAICompatibleReviewLLMClient(ReviewLLMClient):
         api_key: str,
         model: str,
         timeout_seconds: float = 15.0,
+        max_tokens: int = 160,
+        max_chars: int = 300,
         fallback: MockReviewLLMClient | None = None,
     ) -> None:
         self._base_url = base_url.rstrip("/")
         self._api_key = api_key
         self._model = model
         self._timeout = timeout_seconds
+        self._max_tokens = max(16, int(max_tokens))
+        self._max_chars = max(40, int(max_chars))
         self._fallback = fallback or MockReviewLLMClient()
-        self.mode = "openai_compatible"
+        self._last_mode = "openai_compatible"
 
-    def generate_review_note(
+    @property
+    def mode(self) -> str:
+        return self._last_mode
+
+    def generate_review_note_with_source(
         self,
         *,
         driver_id: str,
@@ -80,13 +107,14 @@ class OpenAICompatibleReviewLLMClient(ReviewLLMClient):
         natural_speech_prob: float,
         reject_threshold: float,
         accept_threshold: float,
-    ) -> str:
+    ) -> tuple[str, str]:
         headers = {"Content-Type": "application/json"}
         if self._api_key:
             headers["Authorization"] = f"Bearer {self._api_key}"
         payload = {
             "model": self._model,
             "temperature": 0.0,
+            "max_tokens": self._max_tokens,
             "messages": [
                 {
                     "role": "system",
@@ -105,22 +133,46 @@ class OpenAICompatibleReviewLLMClient(ReviewLLMClient):
         }
         try:
             with httpx.Client(timeout=self._timeout) as client:
-                resp = client.post(f"{self._base_url}/chat/completions", headers=headers, json=payload)
+                resp = client.post(
+                    f"{self._base_url}/chat/completions", headers=headers, json=payload
+                )
                 resp.raise_for_status()
                 body = resp.json()
-            content = body["choices"][0]["message"].get("content", "").strip()
+            raw_content = body["choices"][0]["message"].get("content", "")
+            content = str(raw_content).strip() if raw_content is not None else ""
             if content:
-                return str(content)
+                self._last_mode = "openai_compatible"
+                return content[: self._max_chars], "openai_compatible"
+            logger.warning("复核摘要服务返回空内容，本次回退至本地说明。")
         except Exception as exc:
-            logger.warning("复核摘要服务异常，使用本地说明 (%s)。", type(exc).__name__)
-            self.mode = "mock_fallback"
-        return self._fallback.generate_review_note(
+            logger.warning("复核摘要服务异常，本次回退至本地说明 (%s)。", type(exc).__name__)
+        self._last_mode = "mock_fallback"
+        note = self._fallback.generate_review_note(
             driver_id=driver_id,
             cosine_similarity=cosine_similarity,
             natural_speech_prob=natural_speech_prob,
             reject_threshold=reject_threshold,
             accept_threshold=accept_threshold,
         )
+        return note, "mock_fallback"
+
+    def generate_review_note(
+        self,
+        *,
+        driver_id: str,
+        cosine_similarity: float,
+        natural_speech_prob: float,
+        reject_threshold: float,
+        accept_threshold: float,
+    ) -> str:
+        note, _ = self.generate_review_note_with_source(
+            driver_id=driver_id,
+            cosine_similarity=cosine_similarity,
+            natural_speech_prob=natural_speech_prob,
+            reject_threshold=reject_threshold,
+            accept_threshold=accept_threshold,
+        )
+        return note
 
 
 def create_review_llm_client(settings: Settings) -> ReviewLLMClient:

@@ -10,6 +10,7 @@ from driver_voice_verify.audio.ffmpeg_decoder import (
     ALLOWED_AUDIO_SUFFIXES,
     decode_audio_bytes,
     decode_audio_with_ffmpeg,
+    decode_audio_with_metadata,
     validate_audio_path,
 )
 from driver_voice_verify.audio.synth import (
@@ -26,6 +27,7 @@ __all__ = [
     "build_speaker_profile",
     "decode_audio_bytes",
     "decode_audio_with_ffmpeg",
+    "decode_audio_with_metadata",
     "extract_log_mel",
     "pad_or_trim_waveform",
     "spec_augment",

@@ -7,9 +7,11 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -45,6 +47,16 @@ from driver_voice_verify.verification import (  # noqa: E402
 )
 
 
+def _sha256_file(path: Path) -> str:
+    with path.open("rb") as fh:
+        return hashlib.file_digest(fh, "sha256").hexdigest()
+
+
+def _should_drop_last(dataset_size: int, batch_size: int) -> bool:
+    """当存在超过一个批次且尾批仅余 1 条样本时丢弃尾批，避免 BatchNorm 统计退化。"""
+    return dataset_size > batch_size and (dataset_size % batch_size == 1)
+
+
 def train_tiny_audio_cnn(
     *,
     segments: list[SegmentMetadata],
@@ -56,24 +68,39 @@ def train_tiny_audio_cnn(
     seed: int = 42,
 ) -> dict[str, object]:
     """训练含 8 个残差块的 TinyAudioCNN 导航播报过滤模型。"""
+    if epochs < 1 or batch_size < 1:
+        raise ValueError("epochs 和 batch_size 必须为正整数。")
     torch.manual_seed(seed)
     np.random.seed(seed)
     t0 = time.perf_counter()
 
     train_idx = [i for i, s in enumerate(segments) if s.split == "train"]
     val_idx = [i for i, s in enumerate(segments) if s.split == "val"]
+    if not train_idx or not val_idx:
+        raise ValueError("train 和 val 分组均不能为空，无法训练播报过滤模型。")
 
     train_x = features[train_idx].astype(np.float32)
     train_y = np.array([segments[i].is_natural_speech for i in train_idx], dtype=np.int64)
     val_x = features[val_idx].astype(np.float32)
     val_y = np.array([segments[i].is_natural_speech for i in val_idx], dtype=np.int64)
 
+    if set(train_y.tolist()) != {0, 1}:
+        raise ValueError("train 分组必须同时包含自然对话(1)和非目标导航(0)两类样本。")
+    if set(val_y.tolist()) != {0, 1}:
+        raise ValueError("val 分组必须同时包含自然对话(1)和非目标导航(0)两类样本。")
+
     # 仅对训练集做类别均衡采样与 SpecAugment 频谱增强
     train_ds = LogMelFilterDataset(train_x, train_y, augment=True, seed=seed)
     val_ds = LogMelFilterDataset(val_x, val_y, augment=False, seed=seed)
     sampler = build_balanced_sampler(train_y, seed=seed)
 
-    train_loader = DataLoader(train_ds, batch_size=batch_size, sampler=sampler, num_workers=0)
+    train_loader = DataLoader(
+        train_ds,
+        batch_size=batch_size,
+        sampler=sampler,
+        num_workers=0,
+        drop_last=_should_drop_last(len(train_ds), batch_size),
+    )
     val_loader = DataLoader(val_ds, batch_size=128, shuffle=False, num_workers=0)
 
     model = TinyAudioCNN(dropout=0.30)
@@ -147,13 +174,16 @@ def train_tiny_audio_cnn(
             best_val_thr = ep_best_thr
             best_state = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
 
-    assert best_state is not None
+    if best_state is None:
+        raise RuntimeError("未能产生有效的验证集最优权重，请检查输入数据与训练轮数。")
     model.load_state_dict(best_state)
     fp32_mb = save_fp32_checkpoint(model, checkpoint_path)
     return {
+        "seed": seed,
         "residual_blocks": count_residual_blocks(model),
         "param_count": count_parameters(model),
         "fp32_checkpoint_mb": round(fp32_mb, 3),
+        "checkpoint_sha256": _sha256_file(checkpoint_path),
         "best_val_balanced_acc": round(best_val_score, 4),
         "val_tuned_filter_threshold": round(best_val_thr, 4),
         "train_seconds": round(time.perf_counter() - t0, 2),
@@ -172,6 +202,8 @@ def train_local_campp_encoder(
     seed: int = 100,
 ) -> dict[str, object]:
     """仅使用训练集自然对话说话人训练本地 192 维声纹编码器，并仅在验证集上按 EER 选模。"""
+    if epochs < 1 or batch_size < 1:
+        raise ValueError("epochs 和 batch_size 必须为正整数。")
     torch.manual_seed(seed)
     np.random.seed(seed)
     t0 = time.perf_counter()
@@ -183,7 +215,11 @@ def train_local_campp_encoder(
     val_nat_idx = [
         i for i, s in enumerate(segments) if s.split == "val" and s.is_natural_speech == 1
     ]
+    if not train_nat_idx or not val_nat_idx:
+        raise ValueError("train 和 val 分组均必须包含自然对话样本，无法训练本地声纹编码器。")
     train_speakers = sorted({segments[i].speaker_id for i in train_nat_idx})
+    if len(train_speakers) < 2:
+        raise ValueError("train 分组至少需要 2 名自然对话说话人。")
     spk_to_id = {spk: idx for idx, spk in enumerate(train_speakers)}
 
     train_x = features[train_nat_idx].astype(np.float32)
@@ -191,9 +227,16 @@ def train_local_campp_encoder(
     val_x = torch.from_numpy(features[val_nat_idx].astype(np.float32)).unsqueeze(1)
     val_spks = [segments[i].speaker_id for i in val_nat_idx]
     val_roles = [segments[i].speaker_role for i in val_nat_idx]
+    val_rec_ids = [segments[i].recording_id for i in val_nat_idx]
 
     ds = SpeakerLogMelDataset(train_x, train_y, augment=True, seed=seed)
-    loader = DataLoader(ds, batch_size=batch_size, shuffle=True, num_workers=0, drop_last=False)
+    loader = DataLoader(
+        ds,
+        batch_size=batch_size,
+        shuffle=True,
+        num_workers=0,
+        drop_last=_should_drop_last(len(ds), batch_size),
+    )
 
     encoder = LightCAMPlusPlusEncoder(n_mels=features.shape[1], embedding_dim=192)
     head = CosineMarginClassifier(192, len(train_speakers), scale=22.0, margin=0.32)
@@ -234,7 +277,7 @@ def train_local_campp_encoder(
                 val_spks,
                 val_roles,
                 enroll_utts_per_driver=4,
-                recording_ids=[segments[i].recording_id for i in val_nat_idx],
+                recording_ids=val_rec_ids,
             )
             val_eer, _ = compute_eer(scores, labels)
             if val_eer < best_val_eer:
@@ -270,17 +313,32 @@ def train_local_campp_encoder(
         encoder.cohort_mean.copy_(torch.from_numpy(mu.astype(np.float32)))
         encoder.whitening_matrix.copy_(torch.from_numpy(whitening.astype(np.float32)))
 
+        # 白化后在验证集上重新复评 EER，真实记录白化前后的验证集指标差异
+        post_val_embs = encoder(val_x).cpu().numpy().astype(np.float32)
+    post_scores, post_labels, _ = build_driver_verification_pairs(
+        post_val_embs,
+        val_spks,
+        val_roles,
+        enroll_utts_per_driver=4,
+        recording_ids=val_rec_ids,
+    )
+    post_val_eer, _ = compute_eer(post_scores, post_labels)
+
     checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
     torch.save(
         {k: v.detach().cpu().float() for k, v in encoder.state_dict().items()}, checkpoint_path
     )
     return {
+        "seed": seed,
         "train_speakers_count": len(train_speakers),
         "train_utterances_count": len(train_nat_idx),
         "embedding_dim": 192,
         "final_train_loss": round(last_loss, 4),
-        "best_val_eer_pct": round(best_val_eer * 100.0, 3),
+        "val_eer_before_whitening_pct": round(best_val_eer * 100.0, 3),
+        "val_eer_after_whitening_pct": round(post_val_eer * 100.0, 3),
+        "best_val_eer_pct": round(post_val_eer * 100.0, 3),
         "checkpoint_mb": round(checkpoint_path.stat().st_size / 1_000_000.0, 3),
+        "checkpoint_sha256": _sha256_file(checkpoint_path),
         "train_seconds": round(time.perf_counter() - t0, 2),
     }
 
@@ -304,31 +362,57 @@ def main() -> None:
     settings = get_settings()
     segments, features = load_dataset(args.data_dir)
 
+    args.checkpoints_dir.mkdir(parents=True, exist_ok=True)
     summary_path = args.checkpoints_dir / "train_summary.json"
     existing_summary = (
         json.loads(summary_path.read_text(encoding="utf-8")) if summary_path.exists() else {}
     )
-    summary = {**existing_summary, "sample_rate": settings.sample_rate}
-    if not args.speaker_only:
-        summary["tiny_audio_cnn"] = train_tiny_audio_cnn(
-            segments=segments,
-            features=features,
-            checkpoint_path=args.checkpoints_dir / "tiny_audio_cnn.pt",
-            epochs=args.filter_epochs,
-        )
-    if not args.filter_only:
-        summary["campp_local_encoder"] = train_local_campp_encoder(
-            segments=segments,
-            features=features,
-            checkpoint_path=args.checkpoints_dir / "campp_local_192.pt",
-            epochs=args.speaker_epochs,
-        )
-    args.checkpoints_dir.mkdir(parents=True, exist_ok=True)
-    summary_path.write_text(
-        json.dumps(summary, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
-    print(json.dumps(summary, ensure_ascii=False, indent=2))
+    summary: dict[str, object] = {
+        **existing_summary,
+        "sample_rate": settings.sample_rate,
+        "n_mels": settings.n_mels,
+        "n_fft": settings.n_fft,
+        "win_length": settings.win_length,
+        "hop_length": settings.hop_length,
+        "segment_seconds": settings.segment_seconds,
+    }
+
+    # 先在同目录临时 staging 目录完成全部权重保存与摘要校验，再统一原子发布，确保权重与阈值一致
+    with tempfile.TemporaryDirectory(
+        dir=args.checkpoints_dir, prefix=".train_staging_"
+    ) as tmp_dir:
+        staging = Path(tmp_dir)
+        staged_files: list[tuple[Path, Path]] = []
+
+        if not args.speaker_only:
+            staged_filter = staging / "tiny_audio_cnn.pt"
+            summary["tiny_audio_cnn"] = train_tiny_audio_cnn(
+                segments=segments,
+                features=features,
+                checkpoint_path=staged_filter,
+                epochs=args.filter_epochs,
+            )
+            staged_files.append((staged_filter, args.checkpoints_dir / "tiny_audio_cnn.pt"))
+        if not args.filter_only:
+            staged_campp = staging / "campp_local_192.pt"
+            summary["campp_local_encoder"] = train_local_campp_encoder(
+                segments=segments,
+                features=features,
+                checkpoint_path=staged_campp,
+                epochs=args.speaker_epochs,
+            )
+            staged_files.append((staged_campp, args.checkpoints_dir / "campp_local_192.pt"))
+
+        staged_summary = staging / "train_summary.json"
+        serialized_summary = json.dumps(summary, ensure_ascii=False, indent=2)
+        staged_summary.write_text(serialized_summary, encoding="utf-8")
+        json.loads(staged_summary.read_text(encoding="utf-8"))
+        staged_files.append((staged_summary, summary_path))
+
+        for src, dst in staged_files:
+            os.replace(src, dst)
+
+    print(serialized_summary)
 
 
 if __name__ == "__main__":

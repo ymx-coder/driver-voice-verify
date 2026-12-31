@@ -57,6 +57,7 @@ def read_annotations(manifest: Path) -> list[FileSegment]:
                     split=row["split"],
                     start_sec=row.get("start_sec") or 0,
                     end_sec=row.get("end_sec") or None,
+                    source_sha256=row.get("source_sha256") or None,
                 )
             )
     verify_no_leakage(rows)
@@ -117,6 +118,9 @@ def iter_waveforms(
             ranges[digest].append((left, right))
             row.duration_sec = len(clip) / SAMPLE_RATE
             row.sha256 = digest
+            if row.source_sha256 is None:
+                # 写入源文件 SHA-256 指纹，供防泄漏校验追踪同源音频重编码跨集复用
+                row.source_sha256 = digest
         yield clip
 
 

@@ -69,6 +69,12 @@ class TinyAudioCNN(nn.Module):
         dropout: float = 0.20,
     ) -> None:
         super().__init__()
+        if in_channels < 1:
+            raise ValueError("in_channels 必须为正整数。")
+        if num_classes < 2:
+            raise ValueError("num_classes 必须至少为 2（需要包含自然对话与非目标类别）。")
+        if not 0.0 <= dropout < 1.0:
+            raise ValueError("dropout 必须属于 [0.0, 1.0)。")
         c1, c2, c3, c4 = stage_channels
         self.stem = nn.Sequential(
             nn.Conv2d(in_channels, c1, kernel_size=3, stride=2, padding=1, bias=False),
@@ -107,10 +113,17 @@ class TinyAudioCNN(nn.Module):
 
     @torch.no_grad()
     def predict_natural_speech_prob(self, log_mel_tensor: torch.Tensor) -> torch.Tensor:
-        """返回每个片段属于自然对话（class=1）的概率。"""
-        logits = self.forward(log_mel_tensor)
-        probs = torch.softmax(logits, dim=-1)
-        return probs[:, 1]
+        """返回每个片段属于自然对话（class=1）的概率；推理期自动屏蔽 Dropout 干扰并恢复原状态。"""
+        was_training = self.training
+        if was_training:
+            self.eval()
+        try:
+            logits = self.forward(log_mel_tensor)
+            probs = torch.softmax(logits, dim=-1)
+            return probs[:, 1]
+        finally:
+            if was_training:
+                self.train()
 
 
 def count_residual_blocks(model: nn.Module) -> int:
@@ -118,9 +131,9 @@ def count_residual_blocks(model: nn.Module) -> int:
     return sum(1 for m in model.modules() if isinstance(m, ResidualBlock2D))
 
 
-def count_parameters(model: nn.Module) -> int:
-    """统计可训练参数总数。"""
-    return sum(p.numel() for p in model.parameters())
+def count_parameters(model: nn.Module, *, trainable_only: bool = True) -> int:
+    """统计模型参数总数；默认仅统计可训练参数（requires_grad=True）。"""
+    return sum(p.numel() for p in model.parameters() if (p.requires_grad or not trainable_only))
 
 
 def save_fp32_checkpoint(model: TinyAudioCNN, path: Path) -> float:

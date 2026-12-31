@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import sys
 import tempfile
 from datetime import UTC, datetime
@@ -74,6 +75,30 @@ def corpus_info(data_dir: Path, segments: list) -> dict[str, Any]:
     }
 
 
+def _atomic_write_text(target: Path, content: str) -> None:
+    """使用同目录临时文件 + fsync + os.replace 原子写入文件。"""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=target.parent,
+            prefix=f".{target.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as tmp:
+            tmp_path = Path(tmp.name)
+            tmp.write(content)
+            tmp.flush()
+            os.fsync(tmp.fileno())
+        os.replace(tmp_path, target)
+        tmp_path = None
+    finally:
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
+
+
 def run_all_evaluations(
     *,
     output_dir: Path | None = None,
@@ -138,10 +163,6 @@ def run_all_evaluations(
         audio_root=resolved_audio_root,
         thresholds_artifact_path=threshold_file,
     )
-    if save_calibration:
-        (settings.checkpoints_dir / "calibration_thresholds.json").write_text(
-            threshold_file.read_text(encoding="utf-8"), encoding="utf-8"
-        )
     filter_metrics = eval_broadcast_filter_on_test(
         filter_model, segments, features, threshold=settings.filter_threshold
     )
@@ -220,11 +241,31 @@ def run_all_evaluations(
         "end_to_end_vad_trips_test": trips,
         "latency_benchmark_3s_cpu": latency,
     }
+    targets_met = bool(cal["calibrated_operating_point"]["targets_met"])
+    calibration_updated = False
+    if save_calibration:
+        if targets_met:
+            calibration_text = threshold_file.read_text(encoding="utf-8")
+            # 确认 JSON 合法后再原子替换线上校准阈值文件
+            json.loads(calibration_text)
+            _atomic_write_text(
+                settings.checkpoints_dir / "calibration_thresholds.json",
+                calibration_text,
+            )
+            calibration_updated = True
+        else:
+            print(
+                "[警告] 本次校准未同时达到 FAR/FRR 目标（targets_met=False），"
+                "已跳过更新 checkpoints/calibration_thresholds.json。",
+                flush=True,
+            )
+    metrics["calibration_checkpoint_updated"] = calibration_updated
     report = render_markdown_report(metrics)
-    (output / "metrics.json").write_text(
-        json.dumps(metrics, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8"
+    _atomic_write_text(
+        output / "metrics.json",
+        json.dumps(metrics, ensure_ascii=False, indent=2, allow_nan=False) + "\n",
     )
-    (output / "eval_report.md").write_text(report, encoding="utf-8")
+    _atomic_write_text(output / "eval_report.md", report)
     print(f"评测结果已保存到 {output.resolve()}")
     return metrics
 

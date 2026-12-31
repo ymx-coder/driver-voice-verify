@@ -79,17 +79,35 @@ class LightCAMPlusPlusEncoder(nn.Module):
     def raw_embedding(self, log_mel: torch.Tensor) -> torch.Tensor:
         """训练与白化统计共用一个前向过程，避免两处维护池化和投影逻辑。"""
         x = log_mel.squeeze(1) if log_mel.ndim == 4 else log_mel
-        h = self.in_proj(x)
-        h = self.cam1(h)
-        h = self.cam2(h)
-        h = self.cam3(h)
+        single_temporal = self.training and x.shape[0] == 1 and x.shape[-1] == 1
+        single_batch = self.training and x.shape[0] == 1
+        toggled_bn: list[nn.Module] = []
+        if single_temporal:
+            for mod in self.modules():
+                if isinstance(mod, nn.BatchNorm1d) and mod.training:
+                    mod.eval()
+                    toggled_bn.append(mod)
+        elif single_batch:
+            # 2D 投影层中的 BatchNorm1d 在 batch==1 训练时会报方差自由度错误，临时使用运行统计量
+            for mod in self.emb_proj.modules():
+                if isinstance(mod, nn.BatchNorm1d) and mod.training:
+                    mod.eval()
+                    toggled_bn.append(mod)
+        try:
+            h = self.in_proj(x)
+            h = self.cam1(h)
+            h = self.cam2(h)
+            h = self.cam3(h)
 
-        h_mean = h.mean(dim=-1)
-        h_std = h.std(dim=-1, unbiased=False).clamp_min(1e-5)
-        raw_mean = x.mean(dim=-1)
-        raw_std = x.std(dim=-1, unbiased=False).clamp_min(1e-5)
-        stats = torch.cat([h_mean, h_std, raw_mean, raw_std], dim=1)
-        return self.emb_proj(stats)
+            h_mean = h.mean(dim=-1)
+            h_std = h.std(dim=-1, unbiased=False).clamp_min(1e-5)
+            raw_mean = x.mean(dim=-1)
+            raw_std = x.std(dim=-1, unbiased=False).clamp_min(1e-5)
+            stats = torch.cat([h_mean, h_std, raw_mean, raw_std], dim=1)
+            return self.emb_proj(stats)
+        finally:
+            for mod in toggled_bn:
+                mod.train()
 
     def forward(self, log_mel: torch.Tensor) -> torch.Tensor:
         """输入 (B, 1, F, T) 或 (B, F, T)，输出 L2 归一化的声纹向量。"""

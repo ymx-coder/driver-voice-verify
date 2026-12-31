@@ -103,12 +103,13 @@ def render_markdown_report(metrics: dict[str, Any]) -> str:
         f"事件检出率 {_rate(trips['vad_speech_event_recall_pct'])}，"
         f"自然对话召回率 {_rate(trips['e2e_natural_speech_recall_pct'])}，"
         f"导航未放行率 {_rate(trips['e2e_nontarget_filter_rate_pct'])}。"
-        f"其中 {trips['counts']['navigation_missed_by_vad']} 个导航事件未被 VAD 检出。",
+        f"其中 {events.get('navigation_missed_by_vad', 0)} 个导航事件未被 VAD 检出，"
+        f"{events.get('navigation_filtered_by_model', 0)} 个由过滤模型拦截。",
         "",
         f"全部录音中有匹配片段的占 {_rate(trips['any_match_trip_rate_pct'])}。"
         f"含目标司机发声的录音中，司机至少命中一次的占 {_rate(trips['driver_hit_trip_rate_pct'])}"
-        f"（{events['driver_hit_trips']}/{events['trips_with_driver']}）。"
-        f"乘客误匹配且司机未命中的录音有 {events['passenger_hit_without_driver_hit_trips']} 条。",
+        f"（{events.get('driver_hit_trips', 0)}/{events.get('trips_with_driver', 0)}）。"
+        f"乘客误匹配且司机未命中的录音有 {events.get('passenger_hit_without_driver_hit_trips', 0)} 条。",
         "",
         f"{events.get('driver_events', 0)} 个司机事件中，匹配 {events.get('driver_accepted', 0)}，"
         f"复核 {events.get('driver_review', 0)}，自动误拒 {events.get('driver_rejected', 0)}，"

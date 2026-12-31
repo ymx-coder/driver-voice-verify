@@ -114,24 +114,31 @@ def generate(output: Path, *, zh_voice: str, en_voice: str) -> None:
     executable = shutil.which("powershell.exe")
     if os.name != "nt" or not executable:
         raise RuntimeError("生成样本需要 Windows PowerShell 和已安装的 System.Speech 桌面音色。")
+    output = Path(output)
     if output.exists() and any(output.iterdir()):
         raise FileExistsError("语音样本目录应为空，避免改写已有录音。")
-    output.mkdir(parents=True, exist_ok=True)
+    output.parent.mkdir(parents=True, exist_ok=True)
     plan = speech_plan(zh_voice, en_voice)
-    fingerprints = set()
-    manifest = []
-    with tempfile.TemporaryDirectory(dir=output) as scratch:
+    expected_total = sum(len(voice["items"]) for voice in plan)
+    fingerprints: set[str] = set()
+    manifest: list[dict[str, object]] = []
+    # 先在同父目录临时区生成全部样本与清单并完成校验，再一次性发布，失败不残留半成品
+    with tempfile.TemporaryDirectory(dir=output.parent, prefix=".speech_staging_") as scratch:
         root = Path(scratch)
-        (root / "plan.json").write_text(json.dumps(plan, ensure_ascii=False), encoding="utf-8")
+        synth_dir = root / "synth"
+        publish_dir = root / "publish"
+        synth_dir.mkdir(parents=True, exist_ok=True)
+        publish_dir.mkdir(parents=True, exist_ok=True)
+        (synth_dir / "plan.json").write_text(json.dumps(plan, ensure_ascii=False), encoding="utf-8")
         subprocess.run(
             [executable, "-NoProfile", "-NonInteractive", "-Command", SYNTHESIS_COMMAND],
-            cwd=root,
+            cwd=synth_dir,
             check=True,
             timeout=300,
         )
         for voice in plan:
             for item in voice["items"]:
-                samples = (root / item["filename"]).read_bytes()
+                samples = (synth_dir / item["filename"]).read_bytes()
                 if len(samples) % 2 or not any(samples):
                     raise ValueError("系统语音输出为空或 PCM 格式无效。")
                 # 保留开头，超长裁切，短句尾部补静音。所有样本统一 16 kHz 单声道 3 秒。
@@ -142,7 +149,7 @@ def generate(output: Path, *, zh_voice: str, en_voice: str) -> None:
                     raise ValueError("检测到相同的 3 秒音频，请检查系统语音设置。")
                 fingerprints.add(signature)
                 path = Path(item["filename"]).with_suffix(".wav")
-                with wave.open(str(output / path), "wb") as fh:
+                with wave.open(str(publish_dir / path), "wb") as fh:
                     fh.setparams((1, 2, RATE, 0, "NONE", "not compressed"))
                     fh.writeframes(pcm)
                 manifest.append(
@@ -156,9 +163,21 @@ def generate(output: Path, *, zh_voice: str, en_voice: str) -> None:
                         "original_seconds": round(len(samples) / (RATE * 2), 4),
                     }
                 )
-    (output / "speech_manifest.json").write_text(
-        json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
+        if len(manifest) != expected_total:
+            raise ValueError(f"生成样本总数不完整：预期 {expected_total}，实际 {len(manifest)}。")
+        (publish_dir / "speech_manifest.json").write_text(
+            json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+        # 校验全部文件完整写入后再原子发布到目标目录
+        for entry in manifest:
+            wav_file = publish_dir / str(entry["path"])
+            if not wav_file.is_file() or wav_file.stat().st_size <= 44:
+                raise ValueError(f"发布的 WAV 样本不完整: {wav_file.name}")
+        if output.exists():
+            if any(output.iterdir()):
+                raise FileExistsError("语音样本目录在发布前被外部写入，已中止。")
+            output.rmdir()
+        publish_dir.rename(output)
     print(f"已生成 100 条 3 秒合成语音和 2 条独立注册样音，目录为 {output.resolve()}")
 
 

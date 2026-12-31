@@ -98,13 +98,13 @@ async def test_async_api_auth_encryption_and_delete(tmp_path: Path) -> None:
             )
             assert enr.status_code == 200
 
-            # 核查数据库内声纹向量已认证加密，非明文 JSON 数组
+            # 核查数据库内声纹向量已使用 ENCv2 认证加密（含 AAD 绑定），非明文 JSON 数组
             conn = sqlite3.connect(db_path)
             stored_val = conn.execute(
                 "SELECT embedding_json FROM driver_templates WHERE driver_id = 'DRV-SEC-01'"
             ).fetchone()[0]
             conn.close()
-            assert str(stored_val).startswith("ENCv1:")
+            assert str(stored_val).startswith("ENCv2:")
 
             # 并发两次异步核验请求
             r1, r2 = await asyncio.gather(

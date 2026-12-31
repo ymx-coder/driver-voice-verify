@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import uuid
 from abc import ABC, abstractmethod
 from pathlib import Path
 
@@ -27,9 +28,17 @@ def _model_id(path: Path) -> str:
 
 
 def _unit_vector(raw: np.ndarray) -> np.ndarray:
-    vec = np.asarray(raw, dtype=np.float32).reshape(-1)
+    arr = np.asarray(raw, dtype=np.float32)
+    if arr.shape == (1, 192):
+        vec = arr[0]
+    elif arr.shape == (192,):
+        vec = arr
+    else:
+        raise ModelLoadError(f"声纹编码器输出形状无效，预期 (192,) 或 (1, 192)，实际为 {arr.shape}。")
+    if not np.isfinite(vec).all():
+        raise ModelLoadError("声纹编码器输出包含 NaN 或 Inf 非有限值。")
     norm = float(np.linalg.norm(vec))
-    if vec.size != 192 or not np.isfinite(norm) or norm < 1e-8:
+    if not np.isfinite(norm) or norm < 1e-8:
         raise ModelLoadError("声纹编码器必须输出有效的 192 维非零向量。")
     return vec / norm
 
@@ -54,6 +63,17 @@ class CAMPlusPlusAdapter(ABC):
         mel = log_mel if log_mel is not None else extract_log_mel(waveform, sample_rate=sample_rate)
         return self.extract_embedding(mel)
 
+    def extract_waveform_with_meta(
+        self,
+        waveform: np.ndarray,
+        *,
+        sample_rate: int = 16000,
+        log_mel: np.ndarray | None = None,
+    ) -> tuple[np.ndarray, str, str]:
+        """返回 (192 维单位向量, 本次实际 mode, 本次实际 encoder_id)，避免并发共享状态串扰。"""
+        vec = self.extract_waveform(waveform, sample_rate=sample_rate, log_mel=log_mel)
+        return vec, self.mode, self.encoder_id
+
     @abstractmethod
     def extract_embedding(self, log_mel: np.ndarray) -> np.ndarray:
         """输入单条片段 Log-Mel 频谱 (F, T)，返回形状为 (192,) 的 L2 归一化 float32 向量。"""
@@ -70,7 +90,8 @@ class LocalCAMPlusPlusMockAdapter(CAMPlusPlusAdapter):
         self.mode = "local_mock"
         self.embedding_dim = 192
         self._model = LightCAMPlusPlusEncoder(n_mels=n_mels, embedding_dim=192)
-        self.encoder_id = "local_mock:untrained"
+        # 未加载权重时为每个实例生成唯一 encoder_id（保留 :untrained 后缀），防止跨进程随机权重混用模板
+        self.encoder_id = f"local_mock:{uuid.uuid4().hex[:12]}:untrained"
         self._loaded_checkpoint = False
         if checkpoint_path and Path(checkpoint_path).exists():
             state = torch.load(checkpoint_path, map_location="cpu", weights_only=True)
@@ -92,10 +113,20 @@ class LocalCAMPlusPlusMockAdapter(CAMPlusPlusAdapter):
     @torch.no_grad()
     def extract_batch(self, log_mel_batch: np.ndarray) -> np.ndarray:
         arr = np.asarray(log_mel_batch, dtype=np.float32)
+        if arr.ndim != 3:
+            raise ValueError(f"批量频谱输入必须为三维 (N, F, T)，实际为 {arr.shape}。")
+        if len(arr) == 0:
+            return np.empty((0, self.embedding_dim), dtype=np.float32)
+        if not np.isfinite(arr).all():
+            raise ModelLoadError("批量声纹输入包含 NaN 或 Inf 非有限值。")
         tensor = torch.from_numpy(arr).unsqueeze(1)
         out = self._model(tensor).cpu().numpy().astype(np.float32)
+        if out.shape != (len(arr), self.embedding_dim) or not np.isfinite(out).all():
+            raise ModelLoadError("批量声纹编码器输出形状无效或包含非有限值。")
         norms = np.linalg.norm(out, axis=1, keepdims=True)
-        return out / np.maximum(norms, 1e-8)
+        if not np.isfinite(norms).all() or np.any(norms < 1e-8):
+            raise ModelLoadError("批量声纹编码器输出包含零向量或无效范数。")
+        return out / norms
 
 
 class OnnxCAMPlusPlusAdapter(CAMPlusPlusAdapter):
@@ -120,9 +151,11 @@ class OnnxCAMPlusPlusAdapter(CAMPlusPlusAdapter):
             (inp,) = session.get_inputs()
             if len(inp.shape) != 3 or inp.shape[-1] != 80:
                 raise ValueError("预期 CAM++ 输入为 [batch, frames, 80]。")
-            dim = session.get_outputs()[0].shape[-1]
-            if isinstance(dim, int) and dim != 192:
-                raise ValueError("预期 CAM++ 输出维度为 192。")
+            out_shape = session.get_outputs()[0].shape
+            if len(out_shape) not in (1, 2) or (
+                isinstance(out_shape[-1], int) and out_shape[-1] != 192
+            ):
+                raise ValueError("预期 CAM++ 输出形状为 [batch, 192] 或 [192]。")
             meta = session.get_modelmeta().custom_metadata_map
             if meta.get("sample_rate", "16000") != "16000":
                 raise ValueError("预期 16 kHz CAM++ 权重。")
@@ -172,7 +205,11 @@ class OnnxCAMPlusPlusAdapter(CAMPlusPlusAdapter):
 
 
 class EndpointCAMPlusPlusAdapter(CAMPlusPlusAdapter):
-    """兼容现有 HTTP 服务约定，服务侧接收 64 维 Log-Mel。"""
+    """兼容现有 HTTP 服务约定，服务侧接收 64 维 Log-Mel。
+
+    回退到本地备用模型时不永久覆盖主模式/编码器配置，且严禁在同一实例内将已确立的远程坐标系
+    静默切换到本地坐标系进行跨空间点积。
+    """
 
     def __init__(
         self,
@@ -186,10 +223,23 @@ class EndpointCAMPlusPlusAdapter(CAMPlusPlusAdapter):
         self._api_key = api_key
         self._fallback = fallback
         self._timeout = timeout_seconds
-        self.mode = "campp_endpoint"
-        self.encoder_id = "campp_endpoint:" + hashlib.sha256(self._url.encode()).hexdigest()[:16]
+        self._primary_mode = "campp_endpoint"
+        self._primary_encoder_id = (
+            "campp_endpoint:" + hashlib.sha256(self._url.encode()).hexdigest()[:16]
+        )
+        self._last_mode = self._primary_mode
+        self._last_encoder_id = self._primary_encoder_id
+        self._locked_primary = False
 
-    def extract_embedding(self, log_mel: np.ndarray) -> np.ndarray:
+    @property
+    def mode(self) -> str:
+        return self._last_mode
+
+    @property
+    def encoder_id(self) -> str:
+        return self._last_encoder_id
+
+    def extract_embedding_with_meta(self, log_mel: np.ndarray) -> tuple[np.ndarray, str, str]:
         headers = {"Content-Type": "application/json"}
         if self._api_key:
             headers["Authorization"] = f"Bearer {self._api_key}"
@@ -202,13 +252,36 @@ class EndpointCAMPlusPlusAdapter(CAMPlusPlusAdapter):
                 )
                 resp.raise_for_status()
                 body = resp.json()
-            return _unit_vector(body["embedding"])
+            vec = _unit_vector(body["embedding"])
+            self._locked_primary = True
+            self._last_mode = self._primary_mode
+            self._last_encoder_id = self._primary_encoder_id
+            return vec, self._primary_mode, self._primary_encoder_id
         except Exception as exc:
             if self._fallback is None:
                 raise ModelLoadError("远程声纹推理失败。") from exc
-            self.mode = "local_mock_fallback"
-            self.encoder_id = self._fallback.encoder_id
-            return self._fallback.extract_embedding(log_mel)
+            if self._locked_primary:
+                raise ModelLoadError(
+                    "远程声纹服务异常，禁止在同一实例中切换至不同向量空间的本地备用编码器。"
+                ) from exc
+            vec = self._fallback.extract_embedding(log_mel)
+            self._last_mode = "local_mock_fallback"
+            self._last_encoder_id = self._fallback.encoder_id
+            return vec, "local_mock_fallback", self._fallback.encoder_id
+
+    def extract_embedding(self, log_mel: np.ndarray) -> np.ndarray:
+        vec, _, _ = self.extract_embedding_with_meta(log_mel)
+        return vec
+
+    def extract_waveform_with_meta(
+        self,
+        waveform: np.ndarray,
+        *,
+        sample_rate: int = 16000,
+        log_mel: np.ndarray | None = None,
+    ) -> tuple[np.ndarray, str, str]:
+        mel = log_mel if log_mel is not None else extract_log_mel(waveform, sample_rate=sample_rate)
+        return self.extract_embedding_with_meta(mel)
 
 
 def create_campp_adapter(settings: Settings) -> CAMPlusPlusAdapter:

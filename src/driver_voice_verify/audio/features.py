@@ -25,11 +25,17 @@ def build_mel_filterbank(
     fmax: float = 7600.0,
 ) -> np.ndarray:
     """构建标准三角形 Mel 滤波器组矩阵，形状为 (n_mels, n_fft // 2 + 1)。"""
+    if sample_rate <= 0 or n_fft <= 0 or n_mels <= 0:
+        raise ValueError("sample_rate、n_fft 和 n_mels 必须为正整数。")
+    upper_hz = min(fmax, sample_rate / 2.0)
+    if fmin < 0.0 or fmin >= upper_hz:
+        raise ValueError("频率范围 fmin/fmax 无效。")
     mel_min = float(_hz_to_mel(np.array([fmin]))[0])
-    mel_max = float(_hz_to_mel(np.array([min(fmax, sample_rate / 2.0)]))[0])
+    mel_max = float(_hz_to_mel(np.array([upper_hz]))[0])
     mel_points = np.linspace(mel_min, mel_max, n_mels + 2)
     hz_points = _mel_to_hz(mel_points)
-    fft_freqs = np.linspace(0.0, sample_rate / 2.0, n_fft // 2 + 1)
+    # 使用真实 rFFT 频率栅格，避免奇数 n_fft 时最高 bin 频率错位
+    fft_freqs = np.fft.rfftfreq(n_fft, d=1.0 / sample_rate)
 
     fbank = np.zeros((n_mels, n_fft // 2 + 1), dtype=np.float32)
     for m in range(n_mels):
@@ -64,9 +70,23 @@ def extract_log_mel(
     target_samples: int | None = 48000,
 ) -> np.ndarray:
     """从 16kHz 单声道波形提取标准化 Log-Mel 频谱，形状为 (n_mels, T)。"""
-    wav = pad_or_trim_waveform(waveform, target_samples) if target_samples else np.asarray(waveform, dtype=np.float32)
+    if sample_rate <= 0 or n_mels <= 0:
+        raise ValueError("sample_rate 和 n_mels 必须为正整数。")
+    if win_length <= 0 or hop_length <= 0 or n_fft < win_length:
+        raise ValueError(
+            f"分帧参数须满足 n_fft >= win_length > 0 且 hop_length > 0，"
+            f"收到 n_fft={n_fft}, win_length={win_length}, hop_length={hop_length}。"
+        )
+    if target_samples is not None and target_samples <= 0:
+        raise ValueError("target_samples 必须为正整数或 None。")
+    wav = (
+        pad_or_trim_waveform(waveform, target_samples)
+        if target_samples
+        else np.ascontiguousarray(waveform, dtype=np.float32).reshape(-1)
+    )
     if len(wav) < win_length:
         wav = np.pad(wav, (0, win_length - len(wav)))
+    wav = np.ascontiguousarray(wav, dtype=np.float32)
 
     # 分帧加 Hann 窗后做向量化 rFFT
     n_frames = 1 + (len(wav) - win_length) // hop_length

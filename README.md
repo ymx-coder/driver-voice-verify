@@ -129,14 +129,33 @@ python checks/docker_flow.py
 
 ### 2. 复现公开语料构建、Docker 批评测与本地全量测试
 
+> 依赖说明：运行 `scripts/fetch_public_audio.py` 生成导航神经语音需安装可选依赖 `public-data`（`pip install -e ".[dev,public-data]"`）。  
+> 跨平台默认缓存根目录为 `~/.cache/driver-voice-verify/`（Linux/macOS 为 `$HOME/.cache/driver-voice-verify`，Windows 为 `%USERPROFILE%\.cache\driver-voice-verify`），亦可通过 `--raw-root` 与 `--clips-root` 自定义路径。
+
 ```powershell
+# 安装含公开语料抓取依赖的开发环境
+pip install -e ".[dev,public-data]"
+
 # 重建 5,973 段公开真实语音特征集（受 GitHub 100 MB 限制，仓库不含 data/features.npy）
+# 默认缓存路径：~/.cache/driver-voice-verify/public_audio_raw 与 ~/.cache/driver-voice-verify/public_audio_clips
 python scripts/fetch_public_audio.py
-python scripts/verify_public_sources.py
+
+# 离线重放并核验全部 4,049 个唯一源文件 SHA-256 指纹（必须指定新的空 --output-dir）
+$cacheRoot = Join-Path $HOME ".cache/driver-voice-verify"
+python scripts/verify_public_sources.py `
+  --raw-root (Join-Path $cacheRoot "public_audio_raw") `
+  --clips-root (Join-Path $cacheRoot "public_audio_clips") `
+  --output-dir ("reports/source-check-" + (Get-Date -Format yyyyMMdd-HHmmss))
+
+# Linux / macOS 示例：
+# python scripts/verify_public_sources.py \
+#   --raw-root "$HOME/.cache/driver-voice-verify/public_audio_raw" \
+#   --clips-root "$HOME/.cache/driver-voice-verify/public_audio_clips" \
+#   --output-dir "reports/source-check-$(date -u +%Y%m%dT%H%M%SZ)"
 
 # 只读无网 Docker 批评测
 $env:VOICE_MODEL_DIR = "D:/workspace/driver-voice/models"
-$env:VOICE_CLIP_DIR = "D:/workspace/driver-voice/public_audio_clips"
+$env:VOICE_CLIP_DIR = Join-Path $HOME ".cache/driver-voice-verify/public_audio_clips"
 $env:EVAL_MODE = "calibrated"
 $env:VOICE_EVAL_DIR = (New-Item -ItemType Directory -Path ("reports/run-" + (Get-Date -Format yyyyMMdd-HHmmss))).FullName
 docker compose -f docker-compose.yml -f docker-compose.eval.yml run --build --no-deps --rm -T voice-verify-api
@@ -144,7 +163,7 @@ docker compose -f docker-compose.yml -f docker-compose.eval.yml run --build --no
 # 本机静态检查与全量测试
 $env:CAMPP_ONNX_PATH = "D:/workspace/driver-voice/models/campp.onnx"
 $env:SILERO_VAD_ONNX_PATH = "D:/workspace/driver-voice/models/silero_vad.onnx"
-ruff check --no-cache src tests scripts
+ruff check --no-cache src tests scripts checks
 pytest -q -p no:cacheprovider
 ```
 

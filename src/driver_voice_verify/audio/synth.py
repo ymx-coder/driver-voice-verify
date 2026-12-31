@@ -80,8 +80,14 @@ def synthesize_segment_waveform(
     hard_case: bool = False,
 ) -> np.ndarray:
     """合成带车厢路噪、信道重叠与难例混淆的单条 16kHz 语音/导航播报波形。"""
-    rng = np.random.default_rng(segment_seed)
+    if sample_rate <= 0:
+        raise ValueError("sample_rate 必须为正整数。")
+    if not np.isfinite(duration_sec) or duration_sec <= 0.0:
+        raise ValueError("duration_sec 必须为正有限值。")
     n_samples = int(round(sample_rate * duration_sec))
+    if n_samples < 1:
+        raise ValueError("采样点数 n_samples 必须至少为 1。")
+    rng = np.random.default_rng(segment_seed)
     t = np.arange(n_samples, dtype=np.float32) / float(sample_rate)
 
     # 1. 基频与语调轮廓（跨语段波动更贴近真实情绪与语境）
@@ -198,9 +204,18 @@ def synthesize_segment_waveform(
 
 
 def write_wav_pcm16(path: Path, waveform: np.ndarray, sample_rate: int = 16000) -> None:
-    """将 float32 [-1, 1] 波形写入标准 16-bit 单声道 WAV 文件。"""
+    """将一维单声道 float32 [-1, 1] 波形写入标准 16-bit 单声道 WAV 文件。"""
+    arr = np.asarray(waveform, dtype=np.float32)
+    if arr.ndim != 1:
+        raise ValueError(
+            f"write_wav_pcm16 仅接受一维单声道波形，收到 {arr.ndim} 维数组 (shape={arr.shape})。"
+        )
+    if sample_rate <= 0:
+        raise ValueError("sample_rate 必须为正整数。")
+    if not np.isfinite(arr).all():
+        raise ValueError("波形包含 NaN 或 Inf 非有限值，无法写入 WAV。")
     path.parent.mkdir(parents=True, exist_ok=True)
-    clipped = np.clip(waveform, -1.0, 1.0)
+    clipped = np.clip(arr, -1.0, 1.0)
     pcm16 = (clipped * 32767.0).astype("<i2")
     with wave.open(str(path), "wb") as wf:
         wf.setnchannels(1)

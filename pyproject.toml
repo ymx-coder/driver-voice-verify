@@ -31,9 +31,15 @@ dev = [
     "pytest-asyncio>=0.23.0",
     "ruff>=0.6.0",
 ]
+public-data = [
+    "edge-tts>=7.0.0",
+]
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+driver_voice_verify = ["api/static/*.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

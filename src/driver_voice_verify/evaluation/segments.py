@@ -15,11 +15,11 @@ from driver_voice_verify.data.labeled import FileSegment, iter_waveforms
 from driver_voice_verify.models import TinyAudioCNN
 from driver_voice_verify.schemas import SegmentMetadata
 from driver_voice_verify.verification import (
-    build_driver_verification_pairs,
     evaluate_dual_thresholds,
     recommend_dual_thresholds_on_calibration,
     save_calibrated_thresholds,
 )
+from driver_voice_verify.verification.calibrator import build_driver_verification_pairs_with_roles
 
 FIXED_THRESHOLDS = (0.38, 0.62)
 
@@ -102,10 +102,22 @@ def extract_embeddings(
     return vectors
 
 
-def _operating_point(scores: np.ndarray, labels: np.ndarray, thresholds: tuple[float, float]):
-    """保留原始分子和分母，区分单阈值拒绝率与双阈值下的自动拒绝率。"""
+def _operating_point(
+    scores: np.ndarray,
+    labels: np.ndarray,
+    thresholds: tuple[float, float],
+    *,
+    imposter_roles: list[str] | None = None,
+):
+    """保留原始分子和分母，区分单阈值拒绝率与双阈值下的自动拒绝率及分角色 FAR。"""
     low, high = thresholds
-    measured = evaluate_dual_thresholds(scores, labels, reject_threshold=low, accept_threshold=high)
+    measured = evaluate_dual_thresholds(
+        scores,
+        labels,
+        reject_threshold=low,
+        accept_threshold=high,
+        imposter_roles=imposter_roles,
+    )
     values = scores.astype(np.float64)
     return measured, {
         "reject_threshold": low,
@@ -114,6 +126,10 @@ def _operating_point(scores: np.ndarray, labels: np.ndarray, thresholds: tuple[f
         "frr_at_accept_pct": measured.frr_at_accept_pct,
         "frr_at_reject_pct": measured.frr_at_reject_pct,
         "manual_review_rate_pct": measured.manual_review_rate_pct,
+        "same_manual_review_rate_pct": measured.same_manual_review_rate_pct,
+        "diff_manual_review_rate_pct": measured.diff_manual_review_rate_pct,
+        "passenger_far_at_accept_pct": measured.passenger_far_at_accept_pct,
+        "other_driver_far_at_accept_pct": measured.other_driver_far_at_accept_pct,
         "false_accepts": int(((labels == 0) & (values >= high)).sum()),
         "false_rejects": int(((labels == 1) & (values < low)).sum()),
         "reviews": int(((values >= low) & (values < high)).sum()),
@@ -137,11 +153,13 @@ def calibrate_and_eval_speaker_verification(
         vectors = extract_embeddings(
             campp, data_dir, segments, features, indices, audio_root=audio_root
         )
-        scores, labels, counts = build_driver_verification_pairs(
+        source_hashes = [getattr(segments[i], "source_sha256", None) for i in indices]
+        scores, labels, counts, pair_roles = build_driver_verification_pairs_with_roles(
             embeddings=vectors,
             speaker_ids=[segments[i].speaker_id for i in indices],
             speaker_roles=[segments[i].speaker_role for i in indices],
             recording_ids=[segments[i].recording_id for i in indices],
+            source_sha256s=source_hashes if any(source_hashes) else None,
         )
         if split == "cal":
             thresholds = recommend_dual_thresholds_on_calibration(
@@ -149,7 +167,9 @@ def calibrate_and_eval_speaker_verification(
             )
         if thresholds is None:
             raise RuntimeError("测试前必须先用校准集确定双阈值。")
-        measured, calibrated = _operating_point(scores, labels, thresholds)
+        measured, calibrated = _operating_point(
+            scores, labels, thresholds, imposter_roles=pair_roles
+        )
         if split == "cal":
             save_calibrated_thresholds(
                 thresholds_artifact_path,
@@ -163,7 +183,7 @@ def calibrate_and_eval_speaker_verification(
                 calibrated["false_accepts"] <= 0.012 * counts["diff_pairs"]
                 and calibrated["false_rejects"] <= 0.010 * counts["same_pairs"]
             )
-        _, fixed = _operating_point(scores, labels, FIXED_THRESHOLDS)
+        _, fixed = _operating_point(scores, labels, FIXED_THRESHOLDS, imposter_roles=pair_roles)
         key = "calibrated_operating_point" if split == "cal" else "applied_calibrated_thresholds"
         reports[split] = {
             "split": split,

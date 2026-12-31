@@ -43,15 +43,18 @@
     }
     input[type="text"], input[type="password"] { flex: 1; min-width: 150px; }
     button { background: #14b8a6; color: #041e1c; font-weight: 700; cursor: pointer; border: none; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
     button.warn { background: var(--amber); color: #1f1303; }
     button.ok { background: var(--green); color: #042016; }
     button.danger { background: var(--danger); color: #2b0707; }
+    button.secondary { background: #172a45; color: var(--text); border: 1px solid #2b4e78; }
     .meta { font-size: 12px; color: var(--muted); font-family: Consolas, monospace; }
     .queue-item {
       background: var(--panel-2); border: 1px solid #1d3552; border-radius: 8px;
       padding: 10px 12px; margin-bottom: 8px; cursor: pointer;
     }
-    .queue-item:hover { border-color: var(--teal); }
+    .queue-item:hover, .queue-item.selected { border-color: var(--teal); }
+    .pager { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 10px; }
     .log {
       background: #08111f; border: 1px solid #1c314d; border-radius: 10px;
       padding: 12px; min-height: 180px; max-height: 320px; overflow-y: auto;
@@ -80,7 +83,7 @@
     <div class="card">
       <div class="row">
         <input id="reviewerToken" type="password" placeholder="输入独立复核员凭据 REVIEWER_API_TOKEN（开发未设凭据可留空）" />
-        <button onclick="loadQueue()">加载待复核行程队列</button>
+        <button onclick="loadQueue(0)">加载待复核行程队列</button>
         <span class="meta" id="queueStatus">未加载</span>
       </div>
     </div>
@@ -89,57 +92,147 @@
       <div class="card">
         <h3>1. 待复核争议行程（pending / awaiting_recheck）</h3>
         <div id="queueList" class="meta">暂无数据，请点击上方按钮加载。</div>
+        <div class="pager">
+          <button id="btnPrevPage" class="secondary" onclick="prevPage()" disabled>上一页</button>
+          <span class="meta" id="pagerInfo">第 0 / 0 页</span>
+          <button id="btnNextPage" class="secondary" onclick="nextPage()" disabled>下一页</button>
+        </div>
       </div>
 
       <div class="card">
         <h3>2. 行程声纹线索与独立核验回执</h3>
+        <div class="meta" id="actionNotice" style="margin-bottom:8px"></div>
         <div class="log" id="caseDetail">点击左侧行程查看导航过滤统计、逐段时间窗与历史流转…</div>
         <div class="row" style="margin-bottom:8px">
           <input id="evidenceRef" type="text" placeholder="独立核验/补核凭据号（不可复用原投诉/录音编号）" />
           <input id="referralRef" type="text" placeholder="上游安全受理单号（仅 refer 转交必填）" />
         </div>
         <div class="row">
-          <button class="warn" onclick="submitAction('request_recheck', 'recheck_request')">发起人脸/身份补核</button>
-          <button class="ok" onclick="submitAction('verify', 'identity_recheck')">登记核验通过 (verified)</button>
-          <button class="danger" onclick="submitAction('refer', 'offline_review')">转交上游安全团队 (referred)</button>
+          <button id="btnRecheck" class="warn action-btn" onclick="submitAction('request_recheck', 'recheck_request')" disabled>发起人脸/身份补核</button>
+          <button id="btnVerify" class="ok action-btn" onclick="submitAction('verify', 'identity_recheck')" disabled>登记核验通过 (verified)</button>
+          <button id="btnRefer" class="danger action-btn" onclick="submitAction('refer', 'offline_review')" disabled>转交上游安全团队 (referred)</button>
         </div>
       </div>
     </div>
   </div>
 <script>
 let currentCase = null;
+let activeTripId = null;
+let activeLoadSeq = 0;
+let activeLoadController = null;
+let queueOffset = 0;
+let queueLimit = 50;
+let queueTotal = 0;
+let queueHasMore = false;
 
-fetch("/readyz").then(r => r.json()).then(d => {
-  const th = d.thresholds ? `[${d.thresholds.reject}, ${d.thresholds.accept})` : "-";
-  document.getElementById("readyMeta").textContent =
-    `vad=${d.vad_mode} | campp=${d.campp_mode} | source=${d.thresholds_source} ${th} | filter>=${d.filter_threshold} | encrypted=${d.template_encryption_enabled}`;
-});
+function escapeHtml(text) {
+  return String(text ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function setActionButtonsDisabled(disabled) {
+  for (const id of ["btnRecheck", "btnVerify", "btnRefer"]) {
+    const el = document.getElementById(id);
+    if (el) el.disabled = Boolean(disabled);
+  }
+}
+
+function isActionableCase(c) {
+  return Boolean(c && (c.state === "pending" || c.state === "awaiting_recheck"));
+}
+
+function updatePagerUI(itemCount) {
+  const prevBtn = document.getElementById("btnPrevPage");
+  const nextBtn = document.getElementById("btnNextPage");
+  const pagerInfo = document.getElementById("pagerInfo");
+  const totalPages = queueTotal > 0 ? Math.ceil(queueTotal / queueLimit) : 0;
+  const currentPage = totalPages > 0 ? Math.floor(queueOffset / queueLimit) + 1 : 0;
+  if (prevBtn) prevBtn.disabled = queueOffset <= 0;
+  if (nextBtn) nextBtn.disabled = !queueHasMore;
+  if (pagerInfo) {
+    const startIdx = itemCount > 0 ? queueOffset + 1 : 0;
+    const endIdx = queueOffset + itemCount;
+    pagerInfo.textContent = `总待办 ${queueTotal} 条 | 显示 ${startIdx}-${endIdx} | 第 ${currentPage} / ${totalPages} 页`;
+  }
+}
+
+if (typeof fetch === "function") {
+  fetch("/readyz").then(r => r.json()).then(d => {
+    const th = d.thresholds ? `[${d.thresholds.reject}, ${d.thresholds.accept})` : "-";
+    const el = document.getElementById("readyMeta");
+    if (el) {
+      el.textContent =
+        `vad=${d.vad_mode} | campp=${d.campp_mode} | source=${d.thresholds_source} ${th} | filter>=${d.filter_threshold} | encrypted=${d.template_encryption_enabled}`;
+    }
+  }).catch(() => {});
+}
 
 function headers(extra = {}) {
   const tok = document.getElementById("reviewerToken").value.trim();
   return tok ? {"Authorization": "Bearer " + tok, ...extra} : {...extra};
 }
 
-async function loadQueue() {
-  const res = await fetch("/api/v1/trip-reviews", {headers: headers()});
+async function loadQueue(offset = queueOffset) {
+  const targetOffset = Math.max(0, Number(offset) || 0);
+  const res = await fetch(
+    `/api/v1/trip-reviews?limit=${encodeURIComponent(queueLimit)}&offset=${encodeURIComponent(targetOffset)}`,
+    {headers: headers()}
+  );
   const data = await res.json();
   const list = document.getElementById("queueList");
   if (!res.ok) {
     document.getElementById("queueStatus").textContent = `HTTP ${res.status}: ${data.detail || data.message || "鉴权失败"}`;
     return;
   }
-  document.getElementById("queueStatus").textContent = `待办 ${data.length} 条`;
-  if (!data.length) { list.textContent = "当前没有待复核行程。"; return; }
-  list.innerHTML = data.map(item =>
-    `<div class="queue-item" onclick="loadCase('${item.trip_id}')">
-       <div><strong>${item.trip_id}</strong> · 司机 ${item.driver_id} <span class="pill">${item.state}</span></div>
-       <div class="meta">触发=${item.trigger} | 线索=${item.signal} | 建议=${item.recommended_action || "-"} | v${item.version}</div>
-     </div>`
-  ).join("");
+  const totalHeader = res.headers && typeof res.headers.get === "function" ? res.headers.get("X-Total-Count") : null;
+  const hasMoreHeader = res.headers && typeof res.headers.get === "function" ? res.headers.get("X-Has-More") : null;
+  queueTotal = totalHeader !== null && totalHeader !== "" ? Number(totalHeader) : data.length;
+  queueOffset = targetOffset;
+  queueHasMore = hasMoreHeader !== null ? hasMoreHeader === "true" : (queueOffset + data.length < queueTotal);
+
+  if (!data.length && queueOffset > 0 && queueTotal > 0) {
+    const prevOffset = Math.max(0, queueOffset - queueLimit);
+    return loadQueue(prevOffset);
+  }
+
+  document.getElementById("queueStatus").textContent = `总待办 ${queueTotal} 条（本页 ${data.length} 条）`;
+  updatePagerUI(data.length);
+  if (!data.length) {
+    list.textContent = "当前没有待复核行程。";
+    return;
+  }
+  list.innerHTML = data.map(item => {
+    const tripEsc = escapeHtml(item.trip_id);
+    const selectedCls = activeTripId === item.trip_id ? " selected" : "";
+    return `<div class="queue-item${selectedCls}" data-trip-id="${tripEsc}" onclick="loadCase(this.dataset.tripId)">
+       <div><strong>${tripEsc}</strong> · 司机 ${escapeHtml(item.driver_id)} <span class="pill">${escapeHtml(item.state)}</span></div>
+       <div class="meta">触发=${escapeHtml(item.trigger)} | 线索=${escapeHtml(item.signal)} | 建议=${escapeHtml(item.recommended_action || "-")} | v${escapeHtml(item.version)}</div>
+     </div>`;
+  }).join("");
+}
+
+function prevPage() {
+  if (queueOffset > 0) {
+    return loadQueue(Math.max(0, queueOffset - queueLimit));
+  }
+  return Promise.resolve();
+}
+
+function nextPage() {
+  if (queueHasMore) {
+    return loadQueue(queueOffset + queueLimit);
+  }
+  return Promise.resolve();
 }
 
 function renderCase(c) {
   currentCase = c;
+  activeTripId = c.trip_id;
+  setActionButtonsDisabled(!isActionableCase(c));
   const segs = (c.segments || []).map(s => `  [${s.start_sec.toFixed(2)}s - ${s.end_sec.toFixed(2)}s] -> ${s.decision}`);
   const hist = (c.history || []).map(h => `  v${h.version} ${h.from_state} -> ${h.to_state} (${h.action}, ref=${h.evidence_ref}${h.referral_ref ? ", referral=" + h.referral_ref : ""}, by=${h.actor})`);
   document.getElementById("caseDetail").textContent = [
@@ -157,14 +250,52 @@ function renderCase(c) {
 }
 
 async function loadCase(tripId) {
-  const res = await fetch(`/api/v1/trip-reviews/${encodeURIComponent(tripId)}`, {headers: headers()});
-  const data = await res.json();
-  if (!res.ok) { document.getElementById("caseDetail").textContent = `HTTP ${res.status}: ${data.detail || data.message}`; return; }
-  renderCase(data);
+  const seq = ++activeLoadSeq;
+  if (activeLoadController) {
+    activeLoadController.abort();
+  }
+  activeLoadController = typeof AbortController === "function" ? new AbortController() : null;
+  activeTripId = tripId;
+  // 切换行程时立即清空旧案卷并禁用动作按钮，防止加载中或失败时误操作旧单
+  currentCase = null;
+  setActionButtonsDisabled(true);
+  document.getElementById("caseDetail").textContent = `正在加载行程 ${tripId} ...`;
+
+  try {
+    const options = {headers: headers()};
+    if (activeLoadController) options.signal = activeLoadController.signal;
+    const res = await fetch(`/api/v1/trip-reviews/${encodeURIComponent(tripId)}`, options);
+    const data = await res.json();
+    if (seq !== activeLoadSeq) {
+      return;
+    }
+    if (!res.ok) {
+      currentCase = null;
+      setActionButtonsDisabled(true);
+      document.getElementById("caseDetail").textContent = `HTTP ${res.status}: ${data.detail || data.message || "加载失败"}`;
+      return;
+    }
+    renderCase(data);
+  } catch (err) {
+    if (err && err.name === "AbortError") {
+      return;
+    }
+    if (seq !== activeLoadSeq) {
+      return;
+    }
+    currentCase = null;
+    setActionButtonsDisabled(true);
+    document.getElementById("caseDetail").textContent = `加载行程 ${tripId} 失败: ${err ? err.message : "网络错误"}`;
+  }
 }
 
 async function submitAction(action, evidenceType) {
-  if (!currentCase) { document.getElementById("caseDetail").textContent = "请先从左侧选择一条待复核行程。"; return; }
+  if (!currentCase) {
+    document.getElementById("caseDetail").textContent = "请先从左侧选择一条待复核行程。";
+    setActionButtonsDisabled(true);
+    return;
+  }
+  const targetTripId = currentCase.trip_id;
   const payload = {
     version: currentCase.version,
     action,
@@ -172,15 +303,46 @@ async function submitAction(action, evidenceType) {
     evidence_ref: document.getElementById("evidenceRef").value.trim()
   };
   if (action === "refer") payload.referral_ref = document.getElementById("referralRef").value.trim();
-  const res = await fetch(`/api/v1/trip-reviews/${encodeURIComponent(currentCase.trip_id)}/actions`, {
-    method: "POST",
-    headers: headers({"Content-Type": "application/json"}),
-    body: JSON.stringify(payload)
-  });
-  const data = await res.json();
-  if (!res.ok) { document.getElementById("caseDetail").textContent = `[HTTP ${res.status}] ${data.message || data.detail || JSON.stringify(data)}`; return; }
-  renderCase(data);
-  loadQueue();
+
+  setActionButtonsDisabled(true);
+  try {
+    const res = await fetch(`/api/v1/trip-reviews/${encodeURIComponent(targetTripId)}/actions`, {
+      method: "POST",
+      headers: headers({"Content-Type": "application/json"}),
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    const stillSelected = activeTripId === targetTripId;
+    if (!res.ok) {
+      const msg = `[HTTP ${res.status}] ${data.message || data.detail || JSON.stringify(data)}`;
+      if (stillSelected) {
+        document.getElementById("caseDetail").textContent = msg;
+        if (currentCase && currentCase.trip_id === targetTripId) {
+          setActionButtonsDisabled(!isActionableCase(currentCase));
+        }
+      } else {
+        document.getElementById("actionNotice").textContent = `行程 ${targetTripId} 提交失败：${msg}`;
+      }
+      return;
+    }
+    if (stillSelected) {
+      renderCase(data);
+      document.getElementById("actionNotice").textContent = `行程 ${targetTripId} 已更新为 ${data.state} (v${data.version})`;
+    } else {
+      // 用户在等待响应期间已切换到新行程，绝不用旧单响应覆盖当前选中行程
+      document.getElementById("actionNotice").textContent = `后台行程 ${targetTripId} 已更新为 ${data.state}，已刷新队列`;
+    }
+    await loadQueue(queueOffset);
+  } catch (err) {
+    if (activeTripId === targetTripId) {
+      document.getElementById("caseDetail").textContent = `提交失败: ${err ? err.message : "网络错误"}`;
+      if (currentCase && currentCase.trip_id === targetTripId) {
+        setActionButtonsDisabled(!isActionableCase(currentCase));
+      }
+    } else {
+      document.getElementById("actionNotice").textContent = `后台行程 ${targetTripId} 提交异常`;
+    }
+  }
 }
 </script>
 </body>

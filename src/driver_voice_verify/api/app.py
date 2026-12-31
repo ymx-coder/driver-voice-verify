@@ -13,7 +13,19 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from anyio import CapacityLimiter, to_thread
-from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, Request, UploadFile
+from fastapi import (
+    Depends,
+    FastAPI,
+    File,
+    Form,
+    Header,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+)
+from fastapi import Path as FastAPIPath
 from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
@@ -27,7 +39,15 @@ from driver_voice_verify.schemas import (
     SpeechInterval,
 )
 from driver_voice_verify.verification import DriverVoiceVerificationPipeline
-from driver_voice_verify.verification.trip_review import ReviewAction, Trigger, TripReviews
+from driver_voice_verify.verification.trip_review import (
+    ReviewAction,
+    ReviewConflict,
+    Trigger,
+    TripReviews,
+)
+
+DRIVER_ID_PATTERN = r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{1,63}$"
+MAX_ENROLL_FILES = 16
 
 
 @dataclass
@@ -63,6 +83,11 @@ def create_app(
 ) -> FastAPI:
     """创建应用。测试可以注入临时模板库和指定的核验管线。"""
     cfg = settings or (pipeline.settings if pipeline else get_settings())
+    if (
+        cfg.app_env == "production"
+        and cfg.template_encryption_key.strip() == cfg.api_auth_token.strip()
+    ):
+        raise ValueError("生产环境禁止将 TEMPLATE_ENCRYPTION_KEY 与 API_AUTH_TOKEN 设为相同值。")
     logger = setup_logging(cfg.log_level)
     # 延迟模型加载与 SQLite 建表，导入应用工厂不访问驾驶员数据库。
     pipe: DriverVoiceVerificationPipeline
@@ -150,7 +175,8 @@ def create_app(
         if not authorization or not authorization.lower().startswith("bearer "):
             raise HTTPException(status_code=401, detail="缺少 Bearer API 认证令牌。")
         provided = authorization.split(" ", 1)[1].strip()
-        if not hmac.compare_digest(provided, expected):
+        # 统一编码为 UTF-8 字节后比对，避免非 ASCII 令牌触发 compare_digest TypeError 变成 500
+        if not hmac.compare_digest(provided.encode("utf-8"), expected.encode("utf-8")):
             raise HTTPException(status_code=401, detail="API 认证令牌无效。")
 
     AuthDep = Depends(require_api_auth)
@@ -163,7 +189,7 @@ def create_app(
             raise HTTPException(status_code=403, detail="尚未配置复核员身份")
         scheme, _, supplied = (authorization or "").partition(" ")
         if scheme.lower() != "bearer" or not hmac.compare_digest(
-            supplied.strip().encode(), expected.encode()
+            supplied.strip().encode("utf-8"), expected.encode("utf-8")
         ):
             raise HTTPException(status_code=403, detail="需要独立复核员凭据")
         return cfg.reviewer_id
@@ -226,7 +252,7 @@ def create_app(
     @app.post("/api/v1/trip-reviews", status_code=201, tags=["trip-review"], dependencies=[AuthDep])
     async def open_trip_review(
         trip_id: Annotated[str, Form(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{1,79}$")],
-        driver_id: Annotated[str, Form(min_length=2, max_length=64)],
+        driver_id: Annotated[str, Form(pattern=DRIVER_ID_PATTERN)],
         trigger: Annotated[Trigger, Form()],
         risk_ref: Annotated[str, Form(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{1,79}$")],
         audio_ref: Annotated[str | None, Form(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{1,79}$")] = None,
@@ -239,6 +265,9 @@ def create_app(
             raise HTTPException(
                 status_code=422, detail="上传时需一并提供音频凭据编号，缺录音时不传两者"
             )
+        # 在读取音频与运行模型推理前先做快速查重拦截，避免重复建单浪费算力
+        if await to_thread.run_sync(reviews.exists, trip_id):
+            raise ReviewConflict("行程已建单，请查询原处理记录")
         result = None
         if file:
             raw = await read_audio(file, max_bytes)
@@ -267,13 +296,18 @@ def create_app(
             )
         )
 
-    @app.get("/api/v1/trip-reviews", tags=["trip-review"], dependencies=[Depends(reviewer)])
-    def pending_trips(limit: int = Query(default=50, ge=1, le=200)) -> list[dict]:
-        return reviews.pending(limit)
+    @app.get("/api/v1/trip-reviews", tags=["trip-review"], dependencies=[ReviewerDep])
+    def pending_trips(
+        response: Response,
+        limit: int = Query(default=50, ge=1, le=200),
+        offset: int = Query(default=0, ge=0),
+    ) -> list[dict]:
+        items, total = reviews.pending(limit, offset=offset)
+        response.headers["X-Total-Count"] = str(total)
+        response.headers["X-Has-More"] = "true" if offset + len(items) < total else "false"
+        return items
 
-    @app.get(
-        "/api/v1/trip-reviews/{trip_id}", tags=["trip-review"], dependencies=[Depends(reviewer)]
-    )
+    @app.get("/api/v1/trip-reviews/{trip_id}", tags=["trip-review"], dependencies=[ReviewerDep])
     def trip_details(trip_id: str) -> dict:
         return reviews.get(trip_id)
 
@@ -288,9 +322,15 @@ def create_app(
         dependencies=[AuthDep],
     )
     async def api_enroll_driver(
-        driver_id: Annotated[str, Form(min_length=2, max_length=64)],
+        driver_id: Annotated[str, Form(pattern=DRIVER_ID_PATTERN)],
         files: Annotated[list[UploadFile], File(...)],
     ) -> EnrollDriverResponse:
+        if not files:
+            raise HTTPException(status_code=422, detail="请至少上传一条司机注册音频。")
+        if len(files) > MAX_ENROLL_FILES:
+            raise HTTPException(
+                status_code=422, detail=f"单次注册最多上传 {MAX_ENROLL_FILES} 条音频文件。"
+            )
         items: list[tuple[str, bytes]] = []
         remaining = max_bytes
         for f in files:
@@ -302,7 +342,9 @@ def create_app(
         )
 
     @app.delete("/api/v1/drivers/{driver_id}", tags=["voiceprint"], dependencies=[AuthDep])
-    def api_delete_driver(driver_id: str) -> dict[str, Any]:
+    def api_delete_driver(
+        driver_id: Annotated[str, FastAPIPath(pattern=DRIVER_ID_PATTERN)],
+    ) -> dict[str, Any]:
         deleted = pipe.store.delete_driver(driver_id)
         if not deleted:
             raise HTTPException(status_code=404, detail=f"司机声纹模板不存在: {driver_id}")
@@ -315,7 +357,7 @@ def create_app(
         dependencies=[AuthDep],
     )
     async def api_verify_recording(
-        driver_id: Annotated[str, Form(min_length=2, max_length=64)],
+        driver_id: Annotated[str, Form(pattern=DRIVER_ID_PATTERN)],
         file: Annotated[UploadFile, File(...)],
         overlap_intervals: Annotated[
             str, Form(description="上游标记的多人重叠区间 JSON，单位为秒", max_length=16384)

@@ -124,9 +124,11 @@ def test_followup_requires_separate_evidence_and_receipt(tmp_path):
         referral_ref="HAND1",
     )
     reopened = TripReviews(path)
-    assert len(reopened.pending(10)) == 1
+    pending_items, pending_total = reopened.pending(10)
+    assert len(pending_items) == 1 and pending_total == 1
     assert reopened.act("TR-3", referred, "bob")["state"] == "referred"
     assert [r["actor"] for r in reopened.get("TR-3")["history"]] == ["alice", "bob"]
-    assert not store.pending(5)
+    after_items, after_total = store.pending(5)
+    assert not after_items and after_total == 0
     with pytest.raises(ReviewConflict):
         store.act("TR-3", referred.model_copy(update={"version": 3}), "bob")

@@ -20,7 +20,7 @@ from driver_voice_verify.exceptions import AudioDecodeError, AudioValidationErro
 logger = logging.getLogger("driver_voice_verify.audio.ffmpeg")
 
 ALLOWED_AUDIO_SUFFIXES: frozenset[str] = frozenset(
-    {".wav", ".mp3", ".m4a", ".flac", ".ogg", ".aac", ".pcm"}
+    {".wav", ".mp3", ".m4a", ".flac", ".ogg", ".aac"}
 )
 DecoderBackend = Literal["pyav", "ffmpeg_cli"]
 
@@ -109,6 +109,8 @@ def _decode_with_ffmpeg_cli(
         "error",
         "-i",
         str(safe_path),
+        "-map",
+        "0:a:0",
         "-t",
         f"{max_duration_seconds + 1.0:.2f}",
         "-ac",
@@ -130,6 +132,8 @@ def _decode_with_ffmpeg_cli(
         raise AudioDecodeError(f"未找到 FFmpeg 可执行文件: {ffmpeg_bin}") from exc
     except subprocess.TimeoutExpired as exc:
         raise AudioDecodeError(f"FFmpeg 解码超时（>{timeout_seconds}s）: {safe_path.name}") from exc
+    except OSError as exc:
+        raise AudioDecodeError(f"启动 FFmpeg 子进程失败: {exc}") from exc
 
     if proc.returncode != 0:
         stderr_preview = proc.stderr.decode("utf-8", errors="ignore").strip()[:240]
@@ -149,6 +153,55 @@ def _decode_with_ffmpeg_cli(
     return np.clip(samples_i16.astype(np.float32) / 32768.0, -1.0, 1.0)
 
 
+def decode_audio_with_metadata(
+    audio_path: Path,
+    *,
+    sample_rate: int = 16000,
+    ffmpeg_bin: str = "ffmpeg",
+    max_file_mb: float = 20.0,
+    max_duration_seconds: float = 60.0,
+    timeout_seconds: float = 10.0,
+    backend: DecoderBackend = "pyav",
+    allow_fallback: bool = True,
+) -> tuple[np.ndarray, DecoderBackend]:
+    """解码音频文件并返回 (float32 单声道波形, 实际使用的解码器后端)，便于性能基准归因。"""
+    safe_path = validate_audio_path(audio_path, max_file_mb=max_file_mb)
+    if backend == "ffmpeg_cli":
+        return (
+            _decode_with_ffmpeg_cli(
+                safe_path,
+                sample_rate=sample_rate,
+                ffmpeg_bin=ffmpeg_bin,
+                max_duration_seconds=max_duration_seconds,
+                timeout_seconds=timeout_seconds,
+            ),
+            "ffmpeg_cli",
+        )
+    try:
+        return (
+            _decode_with_pyav_source(
+                str(safe_path),
+                sample_rate=sample_rate,
+                max_duration_seconds=max_duration_seconds,
+            ),
+            "pyav",
+        )
+    except AudioDecodeError:
+        if not allow_fallback:
+            raise
+        logger.warning("PyAV 解码失败，回退至 ffmpeg CLI 子进程解码: %s", safe_path.name)
+        return (
+            _decode_with_ffmpeg_cli(
+                safe_path,
+                sample_rate=sample_rate,
+                ffmpeg_bin=ffmpeg_bin,
+                max_duration_seconds=max_duration_seconds,
+                timeout_seconds=timeout_seconds,
+            ),
+            "ffmpeg_cli",
+        )
+
+
 def decode_audio_with_ffmpeg(
     audio_path: Path,
     *,
@@ -158,32 +211,20 @@ def decode_audio_with_ffmpeg(
     max_duration_seconds: float = 60.0,
     timeout_seconds: float = 10.0,
     backend: DecoderBackend = "pyav",
+    allow_fallback: bool = True,
 ) -> np.ndarray:
     """将音频文件解码为 16kHz 单声道 float32 波形（默认走 PyAV/FFmpeg C 库，支持 ffmpeg_cli 对照）。"""
-    safe_path = validate_audio_path(audio_path, max_file_mb=max_file_mb)
-    if backend == "ffmpeg_cli":
-        return _decode_with_ffmpeg_cli(
-            safe_path,
-            sample_rate=sample_rate,
-            ffmpeg_bin=ffmpeg_bin,
-            max_duration_seconds=max_duration_seconds,
-            timeout_seconds=timeout_seconds,
-        )
-    try:
-        return _decode_with_pyav_source(
-            str(safe_path),
-            sample_rate=sample_rate,
-            max_duration_seconds=max_duration_seconds,
-        )
-    except AudioDecodeError:
-        logger.warning("PyAV 解码失败，回退至 ffmpeg CLI 子进程解码: %s", safe_path.name)
-        return _decode_with_ffmpeg_cli(
-            safe_path,
-            sample_rate=sample_rate,
-            ffmpeg_bin=ffmpeg_bin,
-            max_duration_seconds=max_duration_seconds,
-            timeout_seconds=timeout_seconds,
-        )
+    waveform, _ = decode_audio_with_metadata(
+        audio_path,
+        sample_rate=sample_rate,
+        ffmpeg_bin=ffmpeg_bin,
+        max_file_mb=max_file_mb,
+        max_duration_seconds=max_duration_seconds,
+        timeout_seconds=timeout_seconds,
+        backend=backend,
+        allow_fallback=allow_fallback,
+    )
+    return waveform
 
 
 def decode_audio_bytes(
@@ -196,6 +237,7 @@ def decode_audio_bytes(
     max_duration_seconds: float = 60.0,
     timeout_seconds: float = 10.0,
     backend: DecoderBackend = "pyav",
+    allow_fallback: bool = True,
 ) -> np.ndarray:
     """安全校验上传音频字节并通过 FFmpeg (PyAV 内存流或 CLI 临时文件) 解码。"""
     if not raw_bytes:
@@ -217,12 +259,14 @@ def decode_audio_bytes(
                 max_duration_seconds=max_duration_seconds,
             )
         except AudioDecodeError:
-            pass
+            if not allow_fallback:
+                raise
 
-    with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
-        tmp.write(raw_bytes)
-        tmp_path = Path(tmp.name)
+    tmp_path: Path | None = None
     try:
+        with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
+            tmp_path = Path(tmp.name)
+            tmp.write(raw_bytes)
         return decode_audio_with_ffmpeg(
             tmp_path,
             sample_rate=sample_rate,
@@ -233,4 +277,5 @@ def decode_audio_bytes(
             backend="ffmpeg_cli",
         )
     finally:
-        tmp_path.unlink(missing_ok=True)
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)

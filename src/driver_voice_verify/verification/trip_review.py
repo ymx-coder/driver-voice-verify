@@ -56,6 +56,7 @@ def summarize(result: RecordingVerificationResponse | None) -> dict:
             "signal": "no_audio",
             "segments": [],
             "template_version": None,
+            "excluded_overlap_count": 0,
             "filtered_broadcast_count": 0,
             "compared_segment_count": 0,
             "recommended_action": "request_external_recheck",
@@ -93,15 +94,45 @@ def summarize(result: RecordingVerificationResponse | None) -> dict:
 
 
 class TripReviews:
-    """一趟行程一张复核单。SQLite 事务同时提交处置状态与留痕，避免重复结案。"""
+    """一趟行程一张复核单。SQLite 事务同时提交处置状态与全局回执唯一性留痕，避免重复结案。"""
 
     def __init__(self, path: Path):
-        self.path = path
-        with closing(sqlite3.connect(path)) as db, db:
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with closing(self._connect()) as db, db:
             db.execute("""CREATE TABLE IF NOT EXISTS trip_reviews (
                 trip_id TEXT PRIMARY KEY, driver_id TEXT NOT NULL, state TEXT NOT NULL,
                 details TEXT NOT NULL, created_at TEXT NOT NULL)""")
             db.execute("CREATE INDEX IF NOT EXISTS review_queue ON trip_reviews(state,created_at)")
+            db.execute("""CREATE TABLE IF NOT EXISTS trip_review_refs (
+                ref_value TEXT PRIMARY KEY,
+                ref_kind TEXT NOT NULL,
+                trip_id TEXT NOT NULL,
+                created_at TEXT NOT NULL)""")
+            # 幂等回填存量历史记录中的回执凭据，防止升级前已有回执被跨行程复用
+            existing_rows = db.execute("SELECT trip_id, details, created_at FROM trip_reviews")
+            for trip_id, details_raw, created_at in existing_rows.fetchall():
+                case = json.loads(details_raw)
+                for entry in case.get("history", []):
+                    at = entry.get("at") or created_at
+                    ev_ref = entry.get("evidence_ref")
+                    if ev_ref:
+                        db.execute(
+                            "INSERT OR IGNORE INTO trip_review_refs VALUES (?,?,?,?)",
+                            (ev_ref, "evidence_ref", trip_id, at),
+                        )
+                    ref_ref = entry.get("referral_ref")
+                    if ref_ref:
+                        db.execute(
+                            "INSERT OR IGNORE INTO trip_review_refs VALUES (?,?,?,?)",
+                            (ref_ref, "referral_ref", trip_id, at),
+                        )
+
+    def _connect(self) -> sqlite3.Connection:
+        db = sqlite3.connect(self.path, timeout=5.0)
+        db.execute("PRAGMA journal_mode=WAL")
+        db.execute("PRAGMA busy_timeout=5000")
+        return db
 
     @staticmethod
     def _read(db: sqlite3.Connection, trip_id: str) -> dict:
@@ -110,21 +141,36 @@ class TripReviews:
             raise ReviewMissing("行程复核单不存在")
         return json.loads(row[0])
 
+    def exists(self, trip_id: str) -> bool:
+        """只读检查行程是否已建单，供 API 在高开销推理前快速拦截重复请求。"""
+        with closing(self._connect()) as db:
+            row = db.execute("SELECT 1 FROM trip_reviews WHERE trip_id=?", (trip_id,)).fetchone()
+            return row is not None
+
     def get(self, trip_id: str) -> dict:
-        with closing(sqlite3.connect(self.path)) as db:
+        with closing(self._connect()) as db:
             return self._read(db, trip_id)
 
-    def pending(self, limit: int) -> list[dict]:
-        with closing(sqlite3.connect(self.path)) as db:
+    def pending(self, limit: int, offset: int = 0) -> tuple[list[dict], int]:
+        """分页查询待复核队列，返回 (当前页行程摘要列表, 待复核总数)。"""
+        safe_limit = max(1, min(int(limit), 200))
+        safe_offset = max(0, int(offset))
+        with closing(self._connect()) as db:
+            total = int(
+                db.execute(
+                    "SELECT COUNT(*) FROM trip_reviews WHERE state IN ('pending','awaiting_recheck')"
+                ).fetchone()[0]
+            )
             rows = db.execute(
                 """SELECT details FROM trip_reviews WHERE state IN ('pending','awaiting_recheck')
-                   ORDER BY created_at,trip_id LIMIT ?""",
-                (limit,),
-            )
-            return [
+                   ORDER BY created_at,trip_id LIMIT ? OFFSET ?""",
+                (safe_limit, safe_offset),
+            ).fetchall()
+            items = [
                 {k: v for k, v in json.loads(row[0]).items() if k not in {"history", "segments"}}
                 for row in rows
             ]
+            return items, total
 
     def open(
         self,
@@ -153,7 +199,7 @@ class TripReviews:
             "thresholds": list(thresholds) if result else None,
             **summarize(result),
         }
-        with closing(sqlite3.connect(self.path)) as db, db:
+        with closing(self._connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             if result:
                 template = db.execute(
@@ -170,7 +216,8 @@ class TripReviews:
         return case
 
     def act(self, trip_id: str, action: ReviewAction, actor: str) -> dict:
-        with closing(sqlite3.connect(self.path)) as db, db:
+        now = datetime.now(UTC).isoformat()
+        with closing(self._connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             case = self._read(db, trip_id)
             state = case["state"]
@@ -179,9 +226,25 @@ class TripReviews:
             if action.action == "request_recheck" and state != "pending":
                 raise ReviewConflict("已发起补核")
             used = {case["risk_ref"], case["audio_ref"]}
-            used.update(entry["evidence_ref"] for entry in case["history"])
+            for entry in case["history"]:
+                used.add(entry["evidence_ref"])
+                if entry.get("referral_ref"):
+                    used.add(entry["referral_ref"])
             if action.evidence_ref in used or (action.referral_ref and action.referral_ref in used):
                 raise ReviewConflict("需要独立的核验或转交回执")
+            # 全局防复用：校验 evidence_ref 和 referral_ref 未被其他任何行程使用
+            try:
+                db.execute(
+                    "INSERT INTO trip_review_refs VALUES (?,?,?,?)",
+                    (action.evidence_ref, "evidence_ref", trip_id, now),
+                )
+                if action.referral_ref:
+                    db.execute(
+                        "INSERT INTO trip_review_refs VALUES (?,?,?,?)",
+                        (action.referral_ref, "referral_ref", trip_id, now),
+                    )
+            except sqlite3.IntegrityError as exc:
+                raise ReviewConflict("独立核验凭据号或受理单号已被其他行程使用，禁止跨行程复用") from exc
             case["state"] = {
                 "request_recheck": "awaiting_recheck",
                 "verify": "verified",
@@ -192,7 +255,7 @@ class TripReviews:
                 {
                     **action.model_dump(),
                     "actor": actor,
-                    "at": datetime.now(UTC).isoformat(),
+                    "at": now,
                     "from_state": state,
                     "to_state": case["state"],
                 }

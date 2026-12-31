@@ -107,31 +107,22 @@ class OfflineAcousticVAD(VADAdapter):
         if not intervals and peak_rms >= 0.015:
             return [SpeechInterval(start_sec=0.0, end_sec=round(total_sec, 3), confidence=0.85)]
 
-        # 过长语音段按 3 秒窗口切分，便于逐段过滤与声纹核验
+        # 仅返回原始活动语音区间，长段均分统一交由 verification_windows 处理，避免提前切段丢尾
         results: list[SpeechInterval] = []
         frame_sec = self._frame_ms / 1000.0
         for s_idx, e_idx in intervals:
-            s_t = s_idx * frame_sec
-            e_t = min(total_sec, e_idx * frame_sec)
+            s_t = round(s_idx * frame_sec, 3)
+            e_t = round(min(total_sec, e_idx * frame_sec), 3)
+            if e_t - s_t < self._min_speech_sec:
+                continue
             seg_conf = float(np.clip(np.mean(rms[s_idx:e_idx]) / max(peak_rms, 1e-5), 0.5, 0.99))
-            cur = s_t
-            while e_t - cur > self._max_segment_sec + 0.35:
-                results.append(
-                    SpeechInterval(
-                        start_sec=round(cur, 3),
-                        end_sec=round(cur + self._max_segment_sec, 3),
-                        confidence=round(seg_conf, 3),
-                    )
+            results.append(
+                SpeechInterval(
+                    start_sec=s_t,
+                    end_sec=e_t,
+                    confidence=round(seg_conf, 3),
                 )
-                cur += self._max_segment_sec
-            if e_t - cur >= self._min_speech_sec:
-                results.append(
-                    SpeechInterval(
-                        start_sec=round(cur, 3),
-                        end_sec=round(e_t, 3),
-                        confidence=round(seg_conf, 3),
-                    )
-                )
+            )
         return results
 
 
@@ -226,7 +217,7 @@ class SileroOnnxVAD(VADAdapter):
 
 
 def create_vad_adapter(settings: Settings) -> VADAdapter:
-    """显式指定 ONNX 或权重路径时，禁止模型故障静默改变评测口径。"""
+    """显式指定 ONNX 或权重路径时禁止静默降级；生产环境禁止退化到离线能量 VAD。"""
     if settings.vad_mode == "onnx" or (
         settings.vad_mode == "auto" and settings.silero_vad_onnx_path.strip()
     ):
@@ -234,6 +225,10 @@ def create_vad_adapter(settings: Settings) -> VADAdapter:
             Path(settings.silero_vad_onnx_path),
             strict=True,
             min_speech_sec=settings.min_speech_seconds,
+        )
+    if settings.app_env == "production":
+        raise ModelLoadError(
+            "生产环境禁止降级使用离线能量 VAD，请配置 SILERO_VAD_ONNX_PATH 并使用 Silero ONNX。"
         )
     return OfflineAcousticVAD(
         min_speech_sec=settings.min_speech_seconds,
