@@ -1,202 +1,358 @@
-# 网约车争议行程司机声纹核验与导航播报过滤原型
+# 网约车行程声纹复核
 
-> **业务场景（对标滴滴出行等网约车人车一致性风控）**：当乘客反馈“接单司机与实际驾驶人不符”或上游风控触发异常单时，系统在充满**车载导航播报、乘客交谈与路噪/发动机/空调混叠**的车内短录音中，先毫秒级过滤导航播报、再对自然人声逐段声纹分诊，并将结构化线索写入**行程唯一复核单**，交由独立复核员发起人脸/身份补核或转交安全团队处理。
+为处理司乘身份争议的复核人员提供录音分段、导航播报过滤和司机声纹比对，帮助定位需要回听的片段，最终身份结论由复核人员结合独立证据作出。
 
-![系统读音样本的波形、两段VAD时间窗、过滤概率和声纹相似度](docs/architecture.svg)
+[快速开始](#快速开始) | [接口示例与数据准备](docs/integration.md) | [评测与结果](#评测与结果) | [常见问题](#faq)
 
-[争议行程复核状态机](src/driver_voice_verify/verification/trip_review.py) · [Web 复核台](src/driver_voice_verify/api/static/index.html) · [逐段核验管线](src/driver_voice_verify/verification/pipeline.py) · [Docker 完整评测](reports/docker-onnx-20261231/eval_report.md) · [容器验收记录](reports/docker-onnx-20261231/http_checks.json) · [源文件哈希核验](reports/source-integrity/summary.json)
+## 背景与约束
 
----
+乘客反馈“来接我的人和平台照片不一样”。上游系统发来行程号、登记司机编号和一段经授权的车内录音。录音里有导航播报、乘客问路、司机应答。整段提取一个声纹，复核员很难知道结果对应谁说的哪句话。
 
-## 一、完整业务闭环：从乘客反馈到独立复核回执
+以仓库里的`TRIP-01`为例，16秒里有四次交替发声。语音检测把其中一次导航分成两段，最后得到五个窗口。只看窗口数量会误以为有五个人发言。页面因此保留每段的起止时间和处理结果，复核员可以回到对应录音位置核实。
 
-车内单麦录音可能同时包含导航语音、司机与乘客对话。本原型没有驾驶席声源定位能力，无法仅靠单段录音归属确定驾驶席身份，因此将声纹定位为**争议行程线索分诊服务**，而不是自动封号器：
+还有一类行程只有投诉记录，没有可用录音。系统允许先登记争议，后续走身份补核或转交。这样值班人员能从同一个队列接手录音缺失和需要进一步核实的案件。
 
-```mermaid
-flowchart LR
-    T["1. 业务触发<br/>乘客反馈人车不符 / 上游风控单<br/>POST /api/v1/trip-reviews"] --> P["2. 技术处理（抗车厢干扰）<br/>PyAV 解码 → Silero VAD → 扣除标注重叠<br/>TinyAudioCNN 过滤导航播报<br/>原始 PCM 80维 FBank → 预训练 CAM++<br/>校准双阈值分诊"]
-    P --> O["3. 结果输出（每趟行程唯一建单）<br/>线索信号: match_present / inconclusive /<br/>no_match_observed / insufficient_audio / no_audio<br/>含导航过滤统计与推荐动作<br/>不存原始录音与声纹向量"]
-    O --> R["4. 业务方怎么用（独立复核员队列）<br/>GET /api/v1/trip-reviews"]
-    R -->|线索不足/灰区| A["发起人脸或身份补核<br/>(awaiting_recheck)"]
-    R -->|已有独立核验通过回执| V["结案 verified<br/>不改写模板与账号状态"]
-    A -->|收到补核通过回执| V
-    R -->|确认需上游介入| F["附独立依据+受理单号<br/>转交安全团队 (referred)"]
-    A -->|补核异常转交| F
+## 目标与非目标
+
+项目处理上游已经标记的争议行程。接入前需要确认谁提供录音、谁维护注册模板、谁能出具独立核验回执。
+
+| 环节 | 本项目处理 | 需要其他系统或人员完成 |
+| --- | --- | --- |
+| 受理 | 按行程号建单，记录反馈或身份预警编号 | 上游识别争议并核实录音使用范围 |
+| 音频分析 | 定位语音、跳过已标记的重叠区间、过滤播报 | 提供重叠标注、原录音和受控回听入口 |
+| 声纹比对 | 将可用片段与指定司机的注册模板逐一比较 | 确认注册人身份和录音质量 |
+| 人工处理 | 登记补核、核验结果或转交回执 | 人工判断驾驶人身份，按业务制度处理争议 |
+
+声纹相似只能说明声音与已登记的样本接近。音频本身没有座位信息。系统不据此自动判罚，也不把乘客说话造成的不匹配累计为违规。
+
+## 架构总览
+
+FastAPI接收上传和复核请求。音频计算通过受并发限制的工作线程执行，SQLite保存注册模板、行程记录和复核历史。默认推理使用本地模型，行程状态由明确的业务规则推进。
+
+| 模块 | 输入和输出 | 实现 |
+| --- | --- | --- |
+| 请求入口 | 分开验证业务系统和复核员凭据，校验表单与版本 | [API](src/driver_voice_verify/api/app.py) |
+| 解码与分段 | 用PyAV解码音频，Silero VAD检测有人说话的时间区间 | [解码器](src/driver_voice_verify/audio/ffmpeg_decoder.py)和[区间处理](src/driver_voice_verify/audio/intervals.py) |
+| 播报过滤 | TinyAudioCNN根据声音的时频特征估算自然对话概率 | [分类模型](src/driver_voice_verify/models/tiny_audio_cnn.py) |
+| 说话人核验 | CAM++把语音编码为192维向量，与指定模板计算相似度 | [声纹适配器](src/driver_voice_verify/adapters/camplusplus.py) |
+| 行程汇总 | 合并片段线索，检查回执编号和工单版本 | [行程复核](src/driver_voice_verify/verification/trip_review.py) |
+| 模板与片段工单 | 管理模板版本、编码器标识和需人工查看的单段记录 | [存储层](src/driver_voice_verify/verification/template_store.py) |
+
+各模块的计数单位不同。语音检测输出时间窗口，声纹模块输出完成比对的片段，业务层最终只给一趟行程建一张单。排查异常时要从行程号回到片段，再回到原始录音。
+
+## 核心流程
+
+下面沿着一张复核单看四个环节。接入方提供行程和录音，服务生成逐段线索，复核员核实补充材料，处理历史保留每次提交的版本和凭据编号。
+
+### 请求怎样进入复核队列
+
+业务系统负责创建请求，复核员负责处理结果。接口先检查身份和表单。录音缺失会影响能提供的线索，凭据错误则会直接终止本次访问。
+
+```text
+业务系统 POST /api/v1/trip-reviews
+  |
+  +-- 身份或表单无效 --> 返回错误，停止处理
+  |
+  +-- 行程已存在
+  |     +-- 关键字段一致 --> 返回原单
+  |     +-- 关键字段冲突 --> HTTP 409
+  |
+  +-- 没有录音 --------> no_audio
+  |
+  +-- 有录音 ----------> 读取注册模板，逐段分析
+                              |
+                              v
+                     保存待复核记录 pending
+                              |
+复核员凭据 --> 读取队列 ------+
+  |
+  +-- 无权复核 --> 中止本次请求
+  |
+  +-- 有权复核 --> 申请补核、登记核验结果或转交
 ```
 
-- **单趟行程唯一复核单**：同一 `trip_id` 重复建单返回 `409`，不按每个说话人重复派单。无授权录音时仍可登记为 `no_audio` 进入补核队列。
-- **业务防误伤红线**：乘客发言不匹配只记为线索，**绝不累计为司机违规次数**；核验与复核流转**严禁自动改写司机注册模板**，亦不直接改变账号或派单资格。
-- **防走过场闭环校验**：上游风控（`API_AUTH_TOKEN`）与复核员（`REVIEWER_API_TOKEN`）双凭据物理隔离；复核员提交动作时校验独立核验单号与受理单号**不可复用原投诉单号或音频编号**（冲突返回 `409`）。
+无录音的行程也以`pending`进入队列。`signal`表示录音提供的线索，`state`表示人处理到哪一步。已有匹配片段的单仍在待办中，直到复核员提交有效回执。
 
----
+### 一段录音怎样产生证据
 
-## 二、技术选型与网约车载客真实干扰强绑定
+注册阶段使用已确认身份的语音建立模板。核验阶段只读取请求指定司机的模板。下面的两条输入在比对时汇合，便于区分模板问题和待检录音问题。
 
-| 网约车载客真实痛点 | 对应技术选型 | 代码落地 |
-| --- | --- | --- |
-| **Silero VAD 会同时把车机导航播报检出，直接比对会导致海量误拒涌入审核队列** | 前置轻量 `TinyAudioCNN`（8 残差块、672,922 参数、FP32 2.736 MB，64 维 Log-Mel）在声纹推理前过滤非目标导航，仅放行自然对话 | [tiny_audio_cnn.py](src/driver_voice_verify/models/tiny_audio_cnn.py) · [pipeline.py](src/driver_voice_verify/verification/pipeline.py) |
-| **短片段循环补齐会引入频谱伪影，拉低同人余弦相似度** | **双套声学特征物理隔离**：过滤器用 64 维 Log-Mel；通过后退回原始 PCM 切片重新提取 80 维 Kaldi FBank（带 CMVN）送入冻结预训练 `CAM++ ONNX`（192 维） | [features.py](src/driver_voice_verify/audio/features.py) · [campp_features.py](src/driver_voice_verify/audio/campp_features.py) |
-| **同订单切片跨训练/测试集会泄露路噪背景，不同信噪比会制造分类捷径** | 按说话人 + 原始录音严格分组切分（4,049 个源文件 SHA-256 跨集重复为 0），所有类别统一叠加同分布 **6–18 dB** 车厢噪声；仅对训练集做均衡采样与 `SpecAugment` | [splitter.py](src/driver_voice_verify/data/splitter.py) · [fetch_public_audio.py](scripts/fetch_public_audio.py) · [verify_public_sources.py](scripts/verify_public_sources.py) |
-| **单阈值无法同时压低“放过替驾 (FAR)”与“误伤真司机 (FRR)”** | 独立 `cal` 校准集按 `FAR ≤ 1.2%`、`auto-FRR ≤ 1.0%` 标定双阈值 `[0.4169, 0.6369)` 并绑定编码器 ID 持久化，测试集全程冻结；中间灰区导流人工复核 | [calibrator.py](src/driver_voice_verify/verification/calibrator.py) · [calibration_thresholds.json](checkpoints/calibration_thresholds.json) |
-| **批量短音频推理中反复起 `ffmpeg` 子进程拖垮 CPU P95 延迟** | 默认采用 `PyAV` 进程内调用 FFmpeg C 库（`libavformat`/`libavcodec`/`libswresample`），Docker Linux 3 秒音频 P95 较 CLI 子进程下降约 33% | [ffmpeg_decoder.py](src/driver_voice_verify/audio/ffmpeg_decoder.py) |
-| **声纹向量属于敏感生物特征，须支持加密存储与注销而不销毁历史工单** | `PBKDF2 + CTR/HMAC-SHA256` 认证加密存储模板（`ENCv1:...`），`DELETE /api/v1/drivers/{driver_id}` 物理删除模板同时保留不含原音与向量的脱敏复核单 | [template_store.py](src/driver_voice_verify/verification/template_store.py) · [trip_review.py](src/driver_voice_verify/verification/trip_review.py) |
+```text
+授权录音 --> 解码为16 kHz单声道 --> 检出语音区间
+                                          |
+                      上游重叠区间 ------> 扣除重叠、切分窗口
+                                          |
+                                          v
+                              自然对话概率达到0.65？
+                                 |               |
+                                否              是
+                                 |               |
+                           记录过滤结果       CAM++提取向量
+                                                 |
+司机编号 --> 注册模板、版本与编码器标识 ---------+
+                                                 v
+                                  余弦相似度与双阈值判定
+                                                 |
+                                    时间范围、判定、行程线索
+```
 
----
+余弦相似度衡量两个向量方向的接近程度。默认声纹阈值来自[校准记录](checkpoints/calibration_thresholds.json)。相似度低于0.4169记为该段不匹配，达到0.6369记为匹配，中间区间由人查看。前面的0.65用来筛选自然对话，和声纹相似度属于两个不同的分数。
 
-## 三、公开语料与真实 ONNX 全链路实测（Docker Linux 权威批次）
+### 怎样读一趟行程的结果
 
-> 完整实测报告：[docker-onnx-20261231/eval_report.md](reports/docker-onnx-20261231/eval_report.md) · [metrics.json](reports/docker-onnx-20261231/metrics.json) · [容器接口验收](reports/docker-onnx-20261231/http_checks.json) · [源文件完整性汇总](reports/source-integrity/summary.json)
+复核`TRIP-01`时，先对照[录音标注](data/sample_wavs_manifest.json)和[本次接口返回](reports/voice-19d1dc8/docker-flow.json)。下面的时间以录音开头为零点，单位为秒。
 
-因开源仓库不得包含真实网约车私有订单录音，本仓库通过 [fetch_public_audio.py](scripts/fetch_public_audio.py) 构造可完全复现的公开语音基准：
-- **自然对话**：`AISHELL-1`（Apache-2.0）120 名真实中文说话人、3,814 段普通话朗读语音，分配模拟司机与乘客角色。
-- **导航播报**：14 种中文神经 TTS 音色（按 `train/val/cal/test = 7/2/2/3` 严格隔离音色）生成 2,159 段播报；两类语音统一叠加同分布 6–18 dB 车厢路噪/发动机/空调声。
-- **防泄漏校验**：5,973 段按说话人和录音分组（`train=3,473` / `val=750` / `cal=750` / `test=1,000`），跨集说话人、录音及 **4,049 个唯一源文件 SHA-256 指纹重复均为 0**。
+```text
+ 0.640 至  3.072    匹配登记模板
+ 4.416 至  5.792    播报过滤
+ 5.952 至  6.816    播报过滤
+ 8.000 至 10.400    与模板不匹配
+11.776 至 14.240    播报过滤
+          |
+          v
+5个窗口 --> 过滤3个 --> 实际比对2个 --> 至少1个匹配
+                                              |
+                                      match_present
+```
 
-### 1. 导航播报过滤（`TinyAudioCNN`，8 残差块 / 672,922 参数 / 2.736 MB FP32，验证集阈值 `0.65`）
+本例中司机开口后乘客也说了话，两个比对结果可以同时成立。若把整段标记为多人重叠，系统返回`inconclusive`和一条人工复核提示。该提示用于解释证据不足，实际比对次数为零。
 
-| 预切片测试集指标（`n = 1,000`） | 正确判定 / 分母 | 实测结果 |
-| --- | ---: | ---: |
-| 自然对话召回率（含司机 `91.52%` 与乘客 `100.0%`） | 585 / 614 | **95.28%** |
-| 非目标导航播报过滤率 | 386 / 386 | **100.0%** |
-| 放行片段中自然对话占比（精确率） | 585 / 585 | **100.0%** |
+### 复核员如何结案
 
-### 2. 预训练 `CAM++ ONNX` 片段级声纹核验与双阈值校准
+队列中有些行程需要补充材料，有些已经有独立核验结果。下面列出允许的业务去向。每次操作都要带上当前版本号和新的依据编号。
 
-每位模拟司机仅以首个录音分组中至多 4 段语音计算注册质心并整组退出探测池，同集乘客及其他司机计入异人对：
+```text
+待复核 pending
+  +-- request_recheck --> 等待补核 awaiting_recheck
+  |                              |
+  |                       收到独立核验结果
+  |                              |
+  +------------------------------+
+                 |
+                 +-- verify --> 核验通过 verified
+                 |
+                 +-- refer  --> 已转交 referred
+```
 
-| 数据集 | 阈值来源 | 复核区间 | 单阈值 EER | 异人误通过（FAR@accept） | 自动误拒（FRR@reject） | 人工复核占比 |
-| --- | --- | --- | ---: | ---: | ---: | ---: |
-| `cal`（208 同 / 3,376 异） | 固定参考 | `[0.38, 0.62)` | 1.037% | 85 / 3,376（2.518%） | 0 / 208（0.0%） | 60.407% |
-| `cal`（208 同 / 3,376 异） | **校准标定** | **`[0.4169, 0.6369)`** | **1.037%** | **40 / 3,376（1.185%）** | **0 / 208（0.0%）** | **50.167%** |
-| `test`（306 同 / 4,896 异） | 固定参考 | `[0.38, 0.62)` | 0.490% | 11 / 4,896（0.225%） | 0 / 306（0.0%） | 20.704% |
-| `test`（306 同 / 4,896 异） | **应用校准** | **`[0.4169, 0.6369)`** | **0.490%** | **2 / 4,896（0.041%）** | **0 / 306（0.0%）** | **14.591%** |
+例如，第一次提交的是补核申请号，第二次登记的应是身份核验结果号。转交时还要提供接收方的受理单号。把原投诉编号再填一次会失去独立证据的意义，接口会拒绝复用。
 
-### 3. 20 条多段交替发声模拟行程端到端实测（含 `Silero VAD`）
+## 关键设计决策
 
-每条 16 秒录音含司机、乘客及两段未见音色导航（共 80 个标注发声事件，Docker 固定 `[0.38, 0.62)` 回放，Windows 校准 `[0.4169, 0.6369)` 复跑结果一致）：
-- **`Silero VAD` 事件检出率**：**`98.75%`（79 / 80）**，**0 / 40 导航漏检**（实证导航必然穿透 VAD，必须前置过滤）。
-- **端到端过滤与身份归因**：自然对话放行 **`92.5%`（37 / 40）**，导航拦截 **`100.0%`（40 / 40）**；20 段司机语音中 **18 段匹配（`90.0%`）**、2 段被过滤器误拦、自动误拒 **`0.0%`**；20 次乘客事件中 19 次进入比对，**乘客误匹配 `0 / 19`（`0.0%`）**，不存在“靠乘客误匹配冒充司机命中”的伪阳性行程。
+这些选择影响复核工作量和接入成本。试用时可以用同一条混合录音改变一个条件，观察返回值如何变化。
 
-### 4. 单条 3 秒真实 WAV 的 Docker Linux CPU 端到端耗时
+| 问题 | 方案 | 权衡 | 结果 |
+| --- | --- | --- | --- |
+| 录音里有多个人说话 | 逐段比对，保留时间位置 | 短句可用信息较少 | 同一单能同时看到匹配与不匹配 |
+| 导航也会被识别为语音 | 在声纹提取前加播报分类器 | 错过滤的自然语音无法进入比对 | 模拟录音中2次司机发声在此被拦下 |
+| 两个人同时说话 | 扣除上游标出的重叠区间 | 需要上游提供时间标注 | 全程重叠时转人工，实际比对为零 |
+| 单一阈值会强行二选一 | 设置接受和拒绝两个阈值 | 中间区间增加人工查看量 | 校准阈值下14.591%的测试样本对落在中间区间 |
+| 上传超时引发重复建单 | 同一行程核对司机、触发来源和凭据编号 | 重新分析需要单独的业务流程 | 相同请求返回原单，变更关联编号返回409 |
+| 车内录音可能来自乘客 | 核验过程固定模板版本 | 更新模板需另行注册 | 复核结束后模板版本保持不变 |
 
-测试环境：Intel Core i9-14900HX，Linux 容器 CPU，`PyTorch 2.16.0+cpu`（2 线程），`ONNX Runtime` 单线程，单并发，预热 5 次（计时涵盖解码 → VAD → 过滤 → 按需 CAM++ 声纹比对，不含 HTTP 与工单落库）：
+播报过滤和声纹判定需要分开调。若司机发言根本没进入比对，降低声纹接受阈值不会找回这段声音。应先看语音区间和过滤结果，再决定要调哪个环节。
 
-| 解码路径 | 全部 100 条 P50 | 全部 100 条 P95 | 完成声纹比对 79 条 P95 |
-| --- | ---: | ---: | ---: |
-| **`PyAV`（进程内 FFmpeg C 库，默认）** | 145.33 ms | **169.98 ms** | **171.13 ms** |
-| `ffmpeg_cli`（命令行子进程对照） | 234.85 ms | 254.89 ms | 255.18 ms |
+## 评测与结果
 
-> 历史对照报告保留于 [早期 Windows 公开语音评测](reports/public-audio-onnx-eval/eval_report.md) 与 [独立 100 条桌面读音计时](reports/cpu-speech/eval_report.md)（P95 `148.23 ms`），请勿跨环境混拼数字。
+评测使用AISHELL-1朗读语音模拟司机和乘客，用合成语音模拟导航。5,973个三秒片段按说话人和录音分组，训练、验证、校准和测试分别为3,473、750、750和1,000段。下表来自[本次Docker运行](reports/voice-19d1dc8/metrics.json)，代码基于`19d1dc8`，包含Silero动态维度加载修正。
 
----
+| 指标 | 样本与口径 | 对比基线 | 本次结果 |
+| --- | --- | --- | --- |
+| 自然对话召回率 | 614段自然语音，含乘客 | 不过滤时全部放行 | 585/614，95.28% |
+| 导航过滤率 | 386段导航，来自[51个源文件](reports/source-integrity/summary.json) | 不过滤时拦截0段 | 386/386 |
+| 异人误通过 | 4,896个异人对，按标注取自然语音 | 固定阈值11对，0.225% | 校准阈值2对，0.041% |
+| 同人自动误拒 | 306个同人对，低于下界才算误拒 | 固定阈值0对 | 校准阈值0对 |
+| 进入复核区间 | 5,202个样本对 | 固定阈值20.704% | 校准阈值14.591% |
+| 录音中命中司机 | 20段交替发声录音，至少一次命中目标司机 | 独立对照[待补充] | 固定阈值18/20 |
+| 三秒音频P95耗时 | 同批100段，解码至判定 | FFmpeg命令行468.78 ms | PyAV 287.61 ms |
 
-## 四、工程权衡与诚实局限（STAR-L · Learning & Limitation）
+固定阈值为0.38和0.62。样本对测试直接使用标注为自然语音的片段，含9位模拟司机，多次配对共用注册模板。先经过过滤再统计时，异人对剩4,696个，误通过2对。同人对剩281个。自动误拒为零不代表所有司机都能自动通过。模拟录音的18/20也不能换算为真实行程身份核验通过率。
 
-1. **为什么把声纹严格限定为“复核分诊线索”而非自动封号？**  
-   单通道车内音频无法判断说话人坐在主驾还是后排；一趟行程全程只有乘客说话时，所有片段都不匹配注册司机，绝不能自动累计违规。因此状态机只输出 `no_match_observed` / `inconclusive` 等客观线索，必须由复核员结合人脸/身份补核回执结案。
-2. **公开模拟语料与真实网约车厢的分布差距**  
-   当前 `100%` 导航过滤率（测试集 386 段播报来自 51 条底音）和 `0.49%` EER 仅代表当前公开朗读 + 合成导航 + 模拟噪声基准上的结果，**不能直接外推到真实网约车订单**。真实场景中的方言口音、强烈情绪、开窗风噪、车机压缩失真与真实导航回声会显著抬高 EER，上线前需使用授权真实车厢数据重训过滤模型并在新校准集重新拟合双阈值。
-3. **重叠语音边界**  
-   系统支持在采样点上精确扣除上游标注的多人重叠区间（`overlap_intervals`），但未集成盲源说话人分离；当司机与乘客同时开口且无上游重叠标注时，比对质量会下降。
+性能测试使用Intel Core i9-14900HX，2个计算线程，并发1，每种解码方式预热5次。P95表示约95%的样本耗时不高于该值。全部100段包含提前返回的样本，其中79段完成比对，PyAV在这79段上的P95为289.42 ms。计时不含上传、注册、工单写入或人工处理。真实业务复核率和峰值吞吐量为[待补充]。
 
----
+### 复测时怎样定位漏检
 
-## 五、快速启动、容器复跑与测试
+一次漏检可能来自录音切分、播报过滤或声纹比对。按处理顺序找第一个丢失目标语音的位置，才能知道要改模型、阈值还是标注。
 
-### 1. 准备预训练 ONNX 权重与启动 Docker Compose
+```text
+固定语料清单与划分 --> 运行基线 --> 逐条对照发声时间和身份标注
+                                         |
+             +---------------------------+------------------+
+             |                           |                  |
+        未检出语音                   被误当作播报        比对落在错误区间
+             |                           |                  |
+        核对切分边界                 查看过滤得分        核对模板和采集条件
+             |                           |                  |
+             +-----------> 在开发数据上调整相关模块 <-------+
+                                  |
+                    校准阈值并冻结 --> 测试集复测
+```
 
-以下 PowerShell 命令均在仓库根目录执行，不依赖固定盘符或目录。批评测覆盖文件需要 Docker Compose v2.24+。当前 Compose 会将未设置的 FILTER_THRESHOLD 传成空字符串，而 Settings 不接受空值；启动服务或批评测前，使用对应训练摘要中的已核验配置。
+例如，本次有2个司机发声事件在过滤阶段丢失。复测时应同时观察自然语音放行量与导航残留。若反复用这两条测试录音调整参数，后续需要另取独立录音评估泛化能力。
+
+## 快速开始
+
+在仓库根目录使用Python 3.12、PowerShell 7和Docker Compose。首次准备模型需要联网。下载脚本会核对文件摘要，容器构建时安装服务依赖。模型就绪后，缺录音的演示无需下载整套语料。ONNX是这两个预训练模型的文件格式，模型由ONNX Runtime在本地运行。
 
 ```powershell
 python scripts/prepare_models.py --output-dir ./models
+python scripts/prepare_models.py --output-dir ./models --check-only
+```
 
-$env:VOICE_MODEL_DIR = (Resolve-Path ./models).Path
-# 使用仓库已有且已核验的训练摘要设置播报过滤器配置，不自行填写估计值。
-$filterConfig = Get-Content ./checkpoints/train_summary.json -Raw | ConvertFrom-Json
-if ($null -eq $filterConfig.tiny_audio_cnn.val_tuned_filter_threshold) {
-    throw "缺少已核验的播报过滤器配置，请先提供对应训练摘要"
-}
-$env:FILTER_THRESHOLD = $filterConfig.tiny_audio_cnn.val_tuned_filter_threshold.ToString([Globalization.CultureInfo]::InvariantCulture)
-$env:API_AUTH_TOKEN = python -c "import secrets; print(secrets.token_hex(32))"
-$env:REVIEWER_API_TOKEN = python -c "import secrets; print(secrets.token_hex(32))"
-$env:REVIEWER_ID = "reviewer-local-1"
-$env:TEMPLATE_ENCRYPTION_KEY = python -c "import secrets; print(secrets.token_hex(32))"
+在本机`.env`配置下面的变量。三个占位符分别换为独立随机值。模板密钥要随数据库一起妥善保管，重新启动时沿用原值。仓库提供的播报过滤阈值见[训练记录](checkpoints/train_summary.json)。
+
+```dotenv
+VOICE_MODEL_DIR=./models
+FILTER_THRESHOLD=0.65
+THRESHOLD_MODE=calibrated
+API_AUTH_TOKEN=<业务系统令牌>
+REVIEWER_API_TOKEN=<独立复核员令牌>
+TEMPLATE_ENCRYPTION_KEY=<本地保存的模板密钥>
+```
+
+```powershell
+docker compose config --quiet
 docker compose up -d --build --wait
+Invoke-RestMethod http://127.0.0.1:8090/healthz
+Invoke-RestMethod http://127.0.0.1:8090/readyz
 ```
 
-启动后可访问：
-- **争议行程声纹线索 Web 复核台**：`http://127.0.0.1:8090/`
-- **OpenAPI / 就绪探针**：`http://127.0.0.1:8090/docs` · `/readyz`（默认加载校准阈值 `checkpoints/calibration_thresholds.json`）
+检查`ready`、`filter_weights_loaded`和`template_encryption_enabled`。模型模式应为`silero_onnx`和`campp_onnx`。打开[复核台](http://127.0.0.1:8090/)，用复核员令牌加载队列。首次没有工单时，按下节创建一条缺录音的演示记录。
 
-先按下节完成公开语料构建、确认公开片段缓存与 data 目录中的评测文件已生成，再执行全链路容器接口验收（建单、双 Token 隔离 `403`、复用回执 `409`、补核/转交、全重叠 `insufficient_audio`、模板加密与注销）：
+本地训练及公开语料核对另需开发依赖。以下是可选步骤，使用独立工作副本执行，避免重建数据时覆盖已保留的实验。默认缓存目录为`~/.cache/driver-voice-verify`。下面用独立目录保存音频，完整流程见[数据准备与复现](docs/integration.md#公开语料与批量评测)。
 
 ```powershell
-$env:VOICE_CLIP_DIR = Join-Path $HOME ".cache/driver-voice-verify/public_audio_clips"
-python checks/docker_flow.py
+python -m pip install -e ".[dev,public-data]"
+$cache = "D:/workspace/driver-voice"
+$raw = Join-Path $cache "public_audio_raw"
+$clips = Join-Path $cache "public_audio_clips"
+python scripts/fetch_public_audio.py --raw-root $raw --clips-root $clips
+$out = Join-Path $cache ("check-" + [guid]::NewGuid().ToString("N"))
+python scripts/verify_public_sources.py --raw-root $raw --clips-root $clips --output-dir $out
 ```
 
-### 2. 复现公开语料构建、Docker 批评测与本地全量测试
+## 仓库结构
 
-> 依赖说明：运行 `scripts/fetch_public_audio.py` 生成导航神经语音需安装可选依赖 `public-data`（`pip install -e ".[dev,public-data]"`）。  
-> 跨平台默认缓存根目录为 `~/.cache/driver-voice-verify/`（Linux/macOS 为 `$HOME/.cache/driver-voice-verify`，Windows 为 `%USERPROFILE%\.cache\driver-voice-verify`），亦可通过 `--raw-root` 与 `--clips-root` 自定义路径。
-> 音频缓存、生成的特征矩阵（如 `data/features.npy`）、额外下载的模型及真实录音均留在本地，不上传 Git；本地凭据和 `.env` 也不提交。
+定位一次判定优先看`verification`，要复现数字再看`evaluation`和`reports`。模型文件与训练数据分开存放，便于对照不同权重产生的结果。
+
+```text
+driver-voice-verify/
+|-- src/driver_voice_verify/
+|   |-- api/           HTTP接口和复核台
+|   |-- audio/         解码、时间区间和声学特征
+|   |-- adapters/      语音检测、声纹模型与复核辅助模块
+|   |-- models/        播报过滤器和说话人编码器定义
+|   |-- verification/  逐段核验、模板存储、行程状态与校准
+|   |-- data/          语料导入、分组和数据集构造
+|   +-- evaluation/    片段、整段录音和耗时评测
+|-- checkpoints/       分类器权重、训练摘要和校准阈值
+|-- data/              样本清单、标注和本地生成的特征
+|-- scripts/           下载模型、准备语料、训练与评测
+|-- checks/            容器接口验收
+|-- tests/             模型、接口和数据一致性测试
+|-- reports/           评测结果、样本来源与接口返回
+|-- docs/              联调说明和标注录音导入方法
++-- .github/           仓库协作与自动化配置
+```
+
+要用自有标注替换公开数据，可以先读[标注录音格式](docs/labeled-audio.md)。其中的起止时间对应原始录音，导入前要确认时间单位。
+
+## API与处理结果
+
+这里使用HTTP表单建单、JSON提交复核动作。服务没有对话接口或服务端推送事件流（SSE）。带录音的请求会等待本次推理和建单完成，再返回处理结果。后续人工进度通过行程详情查询。
+
+下面的请求使用PowerShell 7。`Read-Host`读取业务系统令牌，示例行程号每次重新生成。只登记投诉时省略`file`和`audio_ref`。
 
 ```powershell
-# 安装含公开语料抓取依赖的开发环境
-pip install -e ".[dev,public-data]"
-
-# 重建 5,973 段公开真实语音特征集（受 GitHub 100 MB 限制，仓库不含 data/features.npy）
-# 默认缓存路径：~/.cache/driver-voice-verify/public_audio_raw 与 ~/.cache/driver-voice-verify/public_audio_clips
-python scripts/fetch_public_audio.py
-
-# 离线重放并核验全部 4,049 个唯一源文件 SHA-256 指纹（必须指定新的空 --output-dir）
-$cacheRoot = Join-Path $HOME ".cache/driver-voice-verify"
-python scripts/verify_public_sources.py `
-  --raw-root (Join-Path $cacheRoot "public_audio_raw") `
-  --clips-root (Join-Path $cacheRoot "public_audio_clips") `
-  --output-dir ("reports/source-check-" + (Get-Date -Format yyyyMMdd-HHmmss))
-
-# Linux / macOS 示例：
-# python scripts/verify_public_sources.py \
-#   --raw-root "$HOME/.cache/driver-voice-verify/public_audio_raw" \
-#   --clips-root "$HOME/.cache/driver-voice-verify/public_audio_clips" \
-#   --output-dir "reports/source-check-$(date -u +%Y%m%dT%H%M%SZ)"
-
-# Docker 批评测：先完成上述公开语料构建；运行阶段离线，镜像构建可能联网
-$env:VOICE_MODEL_DIR = (Resolve-Path ./models).Path
-# 使用仓库已有且已核验的训练摘要设置播报过滤器配置，不自行填写估计值。
-$filterConfig = Get-Content ./checkpoints/train_summary.json -Raw | ConvertFrom-Json
-if ($null -eq $filterConfig.tiny_audio_cnn.val_tuned_filter_threshold) {
-    throw "缺少已核验的播报过滤器配置，请先提供对应训练摘要"
+$api = "http://127.0.0.1:8090/api/v1"
+$token = Read-Host "业务系统令牌" -MaskInput
+$headers = @{ Authorization = "Bearer $token" }
+$id = [guid]::NewGuid().ToString("N")
+$form = @{
+    trip_id = "trip-$id"
+    driver_id = "driver-01"
+    trigger = "passenger_report"
+    risk_ref = "feedback-$id"
 }
-$env:FILTER_THRESHOLD = $filterConfig.tiny_audio_cnn.val_tuned_filter_threshold.ToString([Globalization.CultureInfo]::InvariantCulture)
-$env:VOICE_CLIP_DIR = Join-Path $HOME ".cache/driver-voice-verify/public_audio_clips"
-$env:THRESHOLD_MODE = "calibrated" # 显式选择本次评测模式，覆盖旧环境变量
-if (-not (Test-Path ./data/features.npy -PathType Leaf)) {
-    throw "请先完成公开语料构建，生成 data/features.npy"
-}
-$env:VOICE_EVAL_DIR = (New-Item -ItemType Directory -Path ("reports/run-" + (Get-Date -Format yyyyMMdd-HHmmss))).FullName
-docker compose -f docker-compose.yml -f docker-compose.eval.yml run --build --no-deps --rm -T voice-verify-api
-
-# ./data、模型和公开片段缓存以只读方式挂载；VOICE_EVAL_DIR 应为空且容器可写。
-# 本命令不会更新挂载的历史评测报告或模型文件。
-
-# 本机静态检查与全量测试
-$env:CAMPP_ONNX_PATH = (Resolve-Path ./models/campp.onnx).Path
-$env:SILERO_VAD_ONNX_PATH = (Resolve-Path ./models/silero_vad.onnx).Path
-ruff check --no-cache src tests scripts checks
-pytest -q -p no:cacheprovider
+$case = Invoke-RestMethod -Method Post -Uri "$api/trip-reviews" -Headers $headers -Body $form
+$case | Select-Object trip_id, state, signal, version
 ```
 
-仓库 CI 仅做 Python 语法编译及普通配置、模拟报告发布测试，不下载模型或音频，不代表完整模型集成与准确率验收。
+首次创建返回201，示例的`state`为`pending`，`signal`为`no_audio`，`version`为1。复核员调用`GET /api/v1/trip-reviews/{trip_id}`取详情，再向同一路径下的`/actions`提交补核申请。
 
-| 关注模块 | 源码入口 |
+```json
+{
+  "version": 1,
+  "action": "request_recheck",
+  "evidence_type": "recheck_request",
+  "evidence_ref": "REQ-DEMO-001"
+}
+```
+
+成功后状态变为`awaiting_recheck`。重复使用旧版本会收到409。上传文件和音频编号缺一项时返回422。若请求中断，先查询原行程，或保持原关键字段重试，避免把一次投诉拆成两张单。
+
+## 安全与权限边界
+
+业务系统使用`API_AUTH_TOKEN`注册模板、提交录音或登记行程。复核员使用`REVIEWER_API_TOKEN`读取队列和提交动作。越权访问返回403。操作人身份由服务端绑定，原始反馈号、录音号、补核依据和转交受理号分别登记。
+
+模板库和复核单使用持久化存储。开启模板加密后仍需控制数据库、密钥、备份和上游录音的访问范围。项目按指定司机进行一对一比对，不提供全库搜人或自动封禁接口。
+
+## 限制与已知问题
+
+默认上传单文件上限为20 MB，音频时长上限为60秒。上游需要先从长行程中选择有使用依据的片段。多人同时说话依赖外部标注，漏标的重叠语音可能影响相似度。语音活动检测不会给说话人分配身份。
+
+公开朗读、合成播报与不同车型、麦克风和道路噪声存在差异。真实场景里的回放录音、声音模仿、司机全程沉默和跨设备模板漂移需要另行验证。现有结果不能证明驾驶人身份或防伪能力。
+
+## FAQ
+
+联调时先找行程号和模板版本，再看是哪一步没有得到预期结果。
+
+**没有注册模板能否先建单？** 可以先登记没有录音的争议。有录音时应先注册指定司机。
+
+**没有录音和录音里没有可用语音有什么区别？** 前者是`no_audio`。例如只有播报且全部被过滤时，结果是`insufficient_audio`。
+
+**复核提示为什么没有声纹分数？** 录音过短或全部重叠时没有完成比对，提示用来说明原因。
+
+**发现匹配为什么还在待办里？** 录音线索和人工结论分别保存。结案需要独立核验回执。
+
+**可以对同一行程重新上传另一段录音吗？** 相同关键编号会返回原单，变更音频编号会冲突。当前接口没有替换原单录音的操作。
+
+**司机和乘客各说一句，结果会相互抵消吗？** 各片段分别保存。出现匹配时整单显示`match_present`。
+
+**复核通过后会自动更新模板吗？** 不会。注册入口单独维护模板及版本。
+
+**为什么本机耗时和报告不同？** 先核对解码方式、CPU线程、并发和是否包含提前返回的片段。
+
+## 术语表
+
+阅读报告时尤其要区分一段声音、一对样本和一趟行程。
+
+| 术语 | 本项目中的含义 |
 | --- | --- |
-| 争议行程复核状态机与 Web 复核台 | [trip_review.py](src/driver_voice_verify/verification/trip_review.py) · [app.py](src/driver_voice_verify/api/app.py) · [index.html](src/driver_voice_verify/api/static/index.html) |
-| 公开语料抓取、防泄漏分组与哈希复核 | [fetch_public_audio.py](scripts/fetch_public_audio.py) · [splitter.py](src/driver_voice_verify/data/splitter.py) · [verify_public_sources.py](scripts/verify_public_sources.py) |
-| 解码、重叠切窗、VAD 与双特征提取 | [ffmpeg_decoder.py](src/driver_voice_verify/audio/ffmpeg_decoder.py) · [intervals.py](src/driver_voice_verify/audio/intervals.py) · [vad.py](src/driver_voice_verify/adapters/vad.py) · [campp_features.py](src/driver_voice_verify/audio/campp_features.py) |
-| 播报过滤、校准标定与加密模板库 | [tiny_audio_cnn.py](src/driver_voice_verify/models/tiny_audio_cnn.py) · [calibrator.py](src/driver_voice_verify/verification/calibrator.py) · [template_store.py](src/driver_voice_verify/verification/template_store.py) |
+| VAD | 语音活动检测，找到录音中有人声的时间区间 |
+| 声纹模板 | 由已登记说话人的语音生成的参考向量 |
+| CAM++ | 将语音转换成说话人特征向量的模型 |
+| 余弦相似度 | 比较两个向量方向接近程度的数值，与身份概率不同 |
+| 同人对、异人对 | 注册样本和待测样本分别来自同一个人或不同人 |
+| 误通过、自动误拒 | 异人达到接受阈值，或同人低于拒绝阈值 |
+| 复核区间 | 落在两道阈值之间，需要人工查看的分数范围 |
+| P95 | 样本耗时分布的第95百分位 |
 
-## 许可证
+一个司机可以参与多个样本对，一张行程单也可以包含多个语音窗口。因此，样本对复核占比和人工需要处理的行程比例必须分开统计。
 
-本仓原创代码采用 MIT 许可证（见 LICENSE）。第三方模型、数据集及依赖仍遵循各自的许可证；本地真实 WAV、生成特征、额外模型文件和凭据不随仓库发布。
+## 路线图
+
+优先增加司机未发声、同车多人重叠和跨设备录音的独立测试集，再测每类行程的检出、漏检和人工处理量。接入业务系统前，还需约定补充录音、证据保留和回执核验流程。排期[待补充]。
+
+## 数据口径与免责声明
+
+测试角色由公开朗读语音和合成导航构造。样本来源见[核对记录](reports/source-integrity/summary.json)。真实录音的采集授权、访问范围、保留期限和删除流程由使用方在接入前确认。声纹结果用于辅助复核，不能单独作为处罚依据。
+
+代码采用[MIT许可证](LICENSE)。第三方模型、语料和依赖各自适用发布方条款。采购报价、硬件容量和每单处理成本为[待补充]。
+
+## 更新记录
+
+以下按提交和本地复测范围记录，便于选择对应的模型和报告。
+
+- 2027-01-01，本次联调（基于`19d1dc8`）修正了Silero动态维度的加载检查，保留启动推理校验。建单验收分别检查原请求重试和关联字段冲突。
+- 2027-01-01，`19d1dc8`更新了行程一致性校验、模型输入检查和评测逻辑。
+- 2026-12-31，`ef86b33`合入音频解码容量限制调整。此前的评测可在[历史记录](reports/README.md)中查阅。

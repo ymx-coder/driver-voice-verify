@@ -81,7 +81,11 @@ def main():
         assert {"ACCEPT_MATCH", "REJECT_MISMATCH", "FILTERED_NON_TARGET"} <= {
             s["decision"] for s in case["segments"]
         }
-        call("POST", path, 409, data=payload, files=audio)
+        # 同一行程重试时沿用已建的单，换了反馈编号才算冲突。
+        replay = call("POST", path, 201, data=payload, files=audio)
+        assert replay == case
+        report["same_trip_retry"] = {"status": 201, "version": replay["version"]}
+        call("POST", path, 409, data={**payload, "risk_ref": "changed-" + tag}, files=audio)
         detail = path + "/" + payload["trip_id"]
         call("GET", detail, 403)
         found = False
@@ -148,7 +152,7 @@ def main():
         assert not any(seg["template_updated"] for seg in recording["segments"])
         assert recording["template_version"] == enroll["template_version"]
         report["template_version_after_review"] = recording["template_version"]
-        # 模拟上游将整段标为重叠。剔除所有可用语音后必须返回证据不足。
+        # 整段都是多人重叠语音，保留人工复核提示，实际比对次数应为零。
         overlapped = call(
             "POST",
             path,
@@ -157,11 +161,16 @@ def main():
                 **payload,
                 "trip_id": "OVERLAP-" + tag,
                 "risk_ref": "flag-" + tag,
+                "audio_ref": "overlap-clip-" + tag,
                 "overlap_intervals": '[{"start_sec":0,"end_sec":16}]',
             },
             files=audio,
         )
-        assert overlapped["signal"] == "insufficient_audio" and not overlapped["segments"]
+        assert overlapped["signal"] == "inconclusive"
+        assert [s["decision"] for s in overlapped["segments"]] == ["MANUAL_REVIEW"]
+        assert overlapped["excluded_overlap_count"] > 0
+        assert overlapped["compared_segment_count"] == 0
+        assert overlapped["filtered_broadcast_count"] == 0
         report["excluded_overlap"] = overlapped["signal"]
         report["duplicate_wrong_role_reused_evidence_stale"] = [409, 403, 409, 409]
         assert call("DELETE", "/api/v1/drivers/" + driver)["deleted"]

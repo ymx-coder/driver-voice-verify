@@ -318,6 +318,34 @@ class _FakeSession:
         return [np.array([[0.1]], dtype=np.float32), np.zeros((2, 1, 128), dtype=np.float32)]
 
 
+def test_silero_dynamic_metadata_still_requires_a_valid_probe(tmp_path: Path, monkeypatch) -> None:
+    import onnxruntime as ort
+
+    class DynamicSession(_FakeSession):
+        def get_inputs(self):
+            return [
+                _FakeInput("input", [None, None]),
+                _FakeInput("state", [2, None, 128]),
+                _FakeInput("sr", [], "tensor(int64)"),
+            ]
+
+        def get_outputs(self):
+            return [_FakeInput("output", [None, 1]), _FakeInput("stateN", [None, None, None])]
+
+    model = tmp_path / "dynamic.onnx"
+    model.write_bytes(b"fixture")
+    session = DynamicSession(state_shape=[2, None, 128])
+    monkeypatch.setattr(ort, "InferenceSession", lambda *a, **k: session)
+    assert SileroOnnxVAD(model, strict=True).mode == "silero_onnx"
+
+    # 输出元数据里看不出状态宽度。运行时返回64维状态仍须拒绝。
+    monkeypatch.setattr(
+        session, "run", lambda *_: [np.array([[0.1]]), np.zeros((2, 1, 64), dtype=np.float32)]
+    )
+    with pytest.raises(ModelLoadError):
+        SileroOnnxVAD(model, strict=True)
+
+
 def test_55_silero_shape_and_probe_validated_at_load(tmp_path: Path, monkeypatch) -> None:
     import onnxruntime as ort
 

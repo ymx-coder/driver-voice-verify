@@ -1,0 +1,2331 @@
+{
+  "project": "driver-voice-verify",
+  "evaluated_at_utc": "2026-12-31T18:48:55.582512+00:00",
+  "corpus": {
+    "kind": "aishell_tts",
+    "speakers": 120,
+    "navigation_voices": 14
+  },
+  "input_sha256": {
+    "checkpoints/tiny_audio_cnn.pt": "fdd9fc1b80466d57b9085412a6e520631b7ed2391e5fa27b89d8202e46303aeb",
+    "checkpoints/train_summary.json": "f192f9e69d824a4445be02b62b497a3c7abc2d1494812f5477d5396354a510d0",
+    "checkpoints/calibration_thresholds.json": "df8bc2d08cd42bc313da2a82d302a1be81b6b6b4c99ac3daa8ab32c2b9229f60",
+    "/dataset/sample_wavs_manifest.json": "9c8cd25153434bed79805f14d9b46e68623af189d7768fb398db5e2d3a6a61e5",
+    "/dataset/dataset_summary.json": "e73fc1bc99beba353d908f228cdb7208c0dd2f711e6978fdb87157707303d579",
+    "/dataset/segments.jsonl": "92f8b11485e1cbaa76850b94f2de57a2744d9708a6c409de6306e12f5d7b0763",
+    "/dataset/features.npy": "9504759a078566124fe3570cb3123d653f0c846cc63e234e439308ea5eb8719c",
+    "/models/silero_vad.onnx": "1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3",
+    "/models/campp.onnx": "e6af4d4c444f3dab01d991bb9b7d5af98eb979e329f6c8880a19d5553561ed25",
+    "/dataset/sample_wavs/bench_3s_001.wav": "2c3fcb8a5c484520bc4c9838683372145d400cfd652a6b04c5dc9cac92f16883",
+    "/dataset/sample_wavs/bench_3s_002.wav": "3919583d3f4a2b97c8332b5fe8bd624bd22bb44b63516c949928e375f4e0e053",
+    "/dataset/sample_wavs/bench_3s_003.wav": "4ed6294e4ccb3112245521521eb91314b33b5b1e5aa4802894a513123ed3a64e",
+    "/dataset/sample_wavs/bench_3s_004.wav": "222083d110dd8ab14311079bdd1096ed72a3a94f7a4aeaacc00164146b9322c3",
+    "/dataset/sample_wavs/bench_3s_005.wav": "d62e11624dfcadf365ea384619896bbf25cacb352d87ab6195a5e50e77a8c39d",
+    "/dataset/sample_wavs/bench_3s_006.wav": "017d76f7b1a56f7ca21459bc8fbc94b6e2c48b6a6146acc1a8a23a8219858a05",
+    "/dataset/sample_wavs/bench_3s_007.wav": "cb0e67c4dd941eda5798711f98ab814f857efb7031dbcc0824c4229a55199485",
+    "/dataset/sample_wavs/bench_3s_008.wav": "01965b786fb974cca1cdbaa33140c87f32b9634fe0ff6992051d8c5be217a3b2",
+    "/dataset/sample_wavs/bench_3s_009.wav": "ea2dfc8d17f0db8ce73b4e9ed48af86721a28068459568762c0633dfee90fc5c",
+    "/dataset/sample_wavs/bench_3s_010.wav": "f395a4faaf93660eda0d733d6eff3a23e4ab65558c6541b473cf749a6da4400c",
+    "/dataset/sample_wavs/bench_3s_011.wav": "0a47e1315d1526a5ce0a87c424f9ac5f88c2e1a8dba9cac3fbb6704fb0515e29",
+    "/dataset/sample_wavs/bench_3s_012.wav": "61ded8ebbb232f6bce1468357ed0fe7c9e1928548fb3838148ac1608f0120966",
+    "/dataset/sample_wavs/bench_3s_013.wav": "822f258ee5ac5d523b27c4e2bc74f04fc142377f41fb5eb7586eefd9120c5c18",
+    "/dataset/sample_wavs/bench_3s_014.wav": "cb3e24f8c9a3259c163bdb7d5463b25d5431d85c53f78201bad1d9e5ade2c440",
+    "/dataset/sample_wavs/bench_3s_015.wav": "871029e6d24a2ede4a6a60487837bca58c8035e9ae8a4faaa075ce02bffa69d3",
+    "/dataset/sample_wavs/bench_3s_016.wav": "f91757dff36a2ca9c955c1ebadde3f4603dc94e230b4257fed68345d0898b38b",
+    "/dataset/sample_wavs/bench_3s_017.wav": "7a65394863b4d3a342fc34452df1d72c9576dafcb3b31ecff97d5af382ee73f8",
+    "/dataset/sample_wavs/bench_3s_018.wav": "e54aef0703142ab7466b020cb5721c8ea62d72ac02d8a215f47d14d511715386",
+    "/dataset/sample_wavs/bench_3s_019.wav": "28735117f5fe4fbe0b705c9bc3a47ff459a3a684db9fa64d0609aa156f1e8db5",
+    "/dataset/sample_wavs/bench_3s_020.wav": "dc6c52b0b94262754243499369dc61aec8ab2dc5e49890d7be0335ab55ad189d",
+    "/dataset/sample_wavs/bench_3s_021.wav": "0154381c6d884142acf1cc4cd884af1cf2b21899cbfd10871b6889ef3f4cc3bd",
+    "/dataset/sample_wavs/bench_3s_022.wav": "d8811bdd70f3191790cee18f870197ecb2cbfbe39e981be5cbb6e7b45de46643",
+    "/dataset/sample_wavs/bench_3s_023.wav": "7cc1d32f62fffe9c7d911a3b1f4d3013442b2dd040da23355e2f794f882ff3c8",
+    "/dataset/sample_wavs/bench_3s_024.wav": "27e6df8cf39ea28e7e7cce59a2f1f02edc7cc71e616a19aa219ef6f846654718",
+    "/dataset/sample_wavs/bench_3s_025.wav": "1be8f2cc01a4985a6ee6ca0b6e33443209e915d545904a0796e8cab5c72963e1",
+    "/dataset/sample_wavs/bench_3s_026.wav": "a0d3305cb6f1736aa94b86869e4f55d4ac92fe091049cd1abcc4a9110876a02c",
+    "/dataset/sample_wavs/bench_3s_027.wav": "0984653521978fea9c429a0721e30b51a4ceb69cf63e13eb92512c51d1045c0e",
+    "/dataset/sample_wavs/bench_3s_028.wav": "5293fa544c52253ee53838caacfeb4b7701fe1a8725954e8600806faa8af9f88",
+    "/dataset/sample_wavs/bench_3s_029.wav": "451abb3f4df5a29833babf2c1cb195018124bec2a791935286b2950cf9ab7620",
+    "/dataset/sample_wavs/bench_3s_030.wav": "280eea9c4005da768d01b80bd7de5a1de4f52d3084bd63847ef27723369dd047",
+    "/dataset/sample_wavs/bench_3s_031.wav": "d5711ff751e950739931464e48dfce37129fee6e909b6c30151efe82661b40b7",
+    "/dataset/sample_wavs/bench_3s_032.wav": "d33a361da76ab60eb41d21f05337608a86d45398adfc196a5294882e4a8fb7ec",
+    "/dataset/sample_wavs/bench_3s_033.wav": "e61342f694e41aad8d956dc6b00a7d845e4e0036a9beef402b024fd6c643f735",
+    "/dataset/sample_wavs/bench_3s_034.wav": "5b7b556c01a6968e858d956986b359ab07cb198d2e4618015002bdb2be04a237",
+    "/dataset/sample_wavs/bench_3s_035.wav": "76cd1a219f24dfd2047c5247bd98edc3205cf2ef7083331fb30e36d0c2271c88",
+    "/dataset/sample_wavs/bench_3s_036.wav": "87023438324e8457018edc358a04db02631a1dde940bb7b167bb1a0f41515683",
+    "/dataset/sample_wavs/bench_3s_037.wav": "15c70f47e029eec376286dea2e15cb1088a55a83bcde91aac41c860318809f7f",
+    "/dataset/sample_wavs/bench_3s_038.wav": "d2e8d2ebc833b269dfb80c7efc7518936d45db3f627b8688350b9ea76794b0f7",
+    "/dataset/sample_wavs/bench_3s_039.wav": "bc04db8a0f57a0d92f06c36a27739dc049baf4033067889b88897c5fd9f3651a",
+    "/dataset/sample_wavs/bench_3s_040.wav": "21520f499a1ff962e11cff67492a7db03241e97f5466f01ea1d5585a0ae27d05",
+    "/dataset/sample_wavs/bench_3s_041.wav": "295637cbcfa34c44df66e5d378cd2dd577c81390ae58f5b4454fa2134979870d",
+    "/dataset/sample_wavs/bench_3s_042.wav": "762685342106381ac680b739856b5927c5ae5ffea1a59043ea9cb5471ff9b1d7",
+    "/dataset/sample_wavs/bench_3s_043.wav": "9b0a6d25d78aa2817e0bde31f34d43bb88da8e10230036575b83bca2f3d4fbee",
+    "/dataset/sample_wavs/bench_3s_044.wav": "a1290fdac9c3419b4381ec22dd27ec5d2dcf9186471ca98a88b6a77ccc2eded1",
+    "/dataset/sample_wavs/bench_3s_045.wav": "7fcf484043f696110c624de8acae9672f9aa7579103d04995d84aef344e0b116",
+    "/dataset/sample_wavs/bench_3s_046.wav": "0a39c4d6ec14c1bd7b4ed21cd47350d3ec0f10e71fee704fd15cb35c52bb2c3f",
+    "/dataset/sample_wavs/bench_3s_047.wav": "f2f962b60d64cefafe31e22f7be4b55fcea325ecd32dea3cdcc9e7c2697a3684",
+    "/dataset/sample_wavs/bench_3s_048.wav": "2ecd2215938c0720b1418bdd8fdc3e4cb6f9204d0b2274264c030b4e80beb89c",
+    "/dataset/sample_wavs/bench_3s_049.wav": "48d85010deb44e310503354da8f60a161d89130f4d5f1b5895fe73539dc42cfc",
+    "/dataset/sample_wavs/bench_3s_050.wav": "634a6438c2eb45d14ec2f298995aa6f0cfaf64fc9665c5f11d57d607e8ab782f",
+    "/dataset/sample_wavs/bench_3s_051.wav": "6979731773fdbd16e06d14d862474c985a8cb2688c1f7598f3543e5b55a8ac1f",
+    "/dataset/sample_wavs/bench_3s_052.wav": "e4f8acb1b8f78199647ea89300fd6b21d12b19552cea6f1392b1bf6413ad8356",
+    "/dataset/sample_wavs/bench_3s_053.wav": "2e8ead0423ee62beb833b8f8db0ccea22a26909c4fda98b7bf93652087687a76",
+    "/dataset/sample_wavs/bench_3s_054.wav": "35c909ac1f449fcf0292a2d2546f7ce64805321213b77a9ea81fb804785949b0",
+    "/dataset/sample_wavs/bench_3s_055.wav": "762208340f550cd5065c695df54bc28033dacbac567809c31e0319a6123b369e",
+    "/dataset/sample_wavs/bench_3s_056.wav": "47399b2e1b4ff855ff16999760362d323c16956dbca752489aa2d39791487252",
+    "/dataset/sample_wavs/bench_3s_057.wav": "874a080d73069d5bd6bd588856c099a3e5a8d7f1d9b1bf04e49d51acec23d06b",
+    "/dataset/sample_wavs/bench_3s_058.wav": "6e510986ae0b7177bdcb03971839175cfbb0c5c6414d4e0353ac0b147d93af5f",
+    "/dataset/sample_wavs/bench_3s_059.wav": "4f58ce8dfff8bf871e37ca06503876c1c67911d5424d1c8bced0851a872eae8c",
+    "/dataset/sample_wavs/bench_3s_060.wav": "4b282090a0c8357b6fb1368c0f185be6be5a44b10b804f5313c23356b042e211",
+    "/dataset/sample_wavs/bench_3s_061.wav": "20f5a231d524da66ab725d8080edff9bc230e60ea71a0ec1d882169462347b6b",
+    "/dataset/sample_wavs/bench_3s_062.wav": "7c6850be7ed9d89ebb9573e577fc3783604b3b62bbb3402e0eec8f107a14ce41",
+    "/dataset/sample_wavs/bench_3s_063.wav": "4a85aacb9e10b4873310402e0d5d5a592a6ffd1317987f849ad39ee82e8576c2",
+    "/dataset/sample_wavs/bench_3s_064.wav": "711ed7acdc45ce063b8bdee2fb14f9cfaabadcf3ad7d2204d2f5600a5b6e6363",
+    "/dataset/sample_wavs/bench_3s_065.wav": "5e58d7eeb0bad2525f0e92de9a2699ea5d6d6f3d665ab266363cc9cdccf51de1",
+    "/dataset/sample_wavs/bench_3s_066.wav": "c0ea2b70ac8f2e7e851680ef4c1e39b7c97e458b6b0c42e8335082e7d950260c",
+    "/dataset/sample_wavs/bench_3s_067.wav": "944dcad736a9b2396e38db153273a14bd2151d00b57da702e9a7fb8bc5a7ff09",
+    "/dataset/sample_wavs/bench_3s_068.wav": "d397cd577eb9efae529e10491a23007b243d5f8aedbab4663a5dbd0f6845e4cd",
+    "/dataset/sample_wavs/bench_3s_069.wav": "faa038c2067f1103aba150b1da502e8bf873f89617c6e997d9c7d7a46f366df0",
+    "/dataset/sample_wavs/bench_3s_070.wav": "64ff03367fb5b26385e7a86cc0ba2a9ffe3a9660c9a214bdced60f18252c7b60",
+    "/dataset/sample_wavs/bench_3s_071.wav": "db01341b933bf5575f31b6f6c537dcf5cd251fa277442e93dc30c97aa90d05ea",
+    "/dataset/sample_wavs/bench_3s_072.wav": "1ae297fce548c2220baf6bad55a877582096b27df602db0aa06f8a3fa86609a2",
+    "/dataset/sample_wavs/bench_3s_073.wav": "108cae1d6f37ee88e7517b749891a09395b9a6daba89f49a10f540002b4efac3",
+    "/dataset/sample_wavs/bench_3s_074.wav": "1265aca43e5c6de0ae9fee19721bd0758e89bd78e96eef4d02ac48f808236aef",
+    "/dataset/sample_wavs/bench_3s_075.wav": "f95278ded219e4ea9c5143edf644383b2e00d87b25a40127b4307cb2d7cec425",
+    "/dataset/sample_wavs/bench_3s_076.wav": "12f9a90a090e869540f7a3d1419c1b48ed9d8e2c858b2301968d649f4243001c",
+    "/dataset/sample_wavs/bench_3s_077.wav": "0e526173428de88a3ec797cd3fd3e043ade747de91270ce8c39b81113e766f9d",
+    "/dataset/sample_wavs/bench_3s_078.wav": "5e41c5a9343cca85722f31bf041d1e9c8f69ff21fcaacce4c7afc4a4b05ca37c",
+    "/dataset/sample_wavs/bench_3s_079.wav": "1da6c488dbc7128f1db5ebfd5a5ec1f8ede63f6609006a2c81e4ec54ef76e3ab",
+    "/dataset/sample_wavs/bench_3s_080.wav": "81dd60505e054911a8576b8a639c3fb81fd4a1a55c1c9f89b61efa640d546587",
+    "/dataset/sample_wavs/bench_3s_081.wav": "48d78ea49e2233fbe4afdd5b3eee8cef1ab62563d911d94650d11216aae624f8",
+    "/dataset/sample_wavs/bench_3s_082.wav": "78a467eb4170eb140374fd32daedae69593bc0c280d83058461122d6f6ec8cfa",
+    "/dataset/sample_wavs/bench_3s_083.wav": "e696b849ff63b991e627b7490747de4ddc9d568f3a69ab1c078377566ccd9b29",
+    "/dataset/sample_wavs/bench_3s_084.wav": "71a6f6428e026f92680e2b84931bce1b371bc81db1f012625c698e76c2b0f23a",
+    "/dataset/sample_wavs/bench_3s_085.wav": "54c084da58519200fd1dd9f41ef9a3bccb68d32fd20fb7b87393d2c3a67a7133",
+    "/dataset/sample_wavs/bench_3s_086.wav": "dc510bb0ee35ede445330d5c05dbc458eef92c8d89a9309ad7012c6cdcb8628e",
+    "/dataset/sample_wavs/bench_3s_087.wav": "489a3bbcccd1f3db1967735b9a798ad62bd054daf154c5227bce2090bc1bd891",
+    "/dataset/sample_wavs/bench_3s_088.wav": "9d53f0f1407769e5dfea9ca65f695e1a426d30762841125676832e28c5b5bd4f",
+    "/dataset/sample_wavs/bench_3s_089.wav": "88c06581aa58655046c45bb26c2f3cc7e1291dc881104238b38a721321061a56",
+    "/dataset/sample_wavs/bench_3s_090.wav": "240a9e1233f20402512ff045eaa55bc3b01e5f16f20be4acb357ab373ad1d432",
+    "/dataset/sample_wavs/bench_3s_091.wav": "6ec68bd8635b35cb9c60ddea768ae9de4a33eda63e62adb366e261ef5eff7b36",
+    "/dataset/sample_wavs/bench_3s_092.wav": "46de77d0b0cd46855da8c3c25dfcaf08cffdb1f9c6636a21428f8e83e2eacdf3",
+    "/dataset/sample_wavs/bench_3s_093.wav": "79f9504caeef20a2ffd4d202771215791d67c2e69831b3fa851f226f31b03e15",
+    "/dataset/sample_wavs/bench_3s_094.wav": "fa4605452be49a0ac7d3e9e09abe722c269fc45bbde1ecdcba9f9410dd225714",
+    "/dataset/sample_wavs/bench_3s_095.wav": "ec722bc8d75a716be5370ea76fb721ad1af5f749c77652881a9ae61363532f12",
+    "/dataset/sample_wavs/bench_3s_096.wav": "cc1fe90bb7eb8fe0ed4f3f68aea40aa556774206f3b3e071f9f18ac1d522db79",
+    "/dataset/sample_wavs/bench_3s_097.wav": "048581b1b8466442b718895affb9ddc476845a3b62875e9033d075822c5c7eaa",
+    "/dataset/sample_wavs/bench_3s_098.wav": "b0a79fbeeea2719035f3b4661de36ee74688514b3a402d13b4085a89be71f536",
+    "/dataset/sample_wavs/bench_3s_099.wav": "4e39734ec7d8056d4ec7c2cbce8baa79ab1618716f60956f841c2b7309ec9ddc",
+    "/dataset/sample_wavs/bench_3s_100.wav": "a60b3af02e6384380523f28a23fd1e4280c118fb18c8f819299992e002ab21f8",
+    "/dataset/sample_wavs/mixed_trip_01.wav": "0e5792edd7343c331de4022a295ea1c93e41d7b0f458e3cb45c7ae7d0e55e438",
+    "/dataset/sample_wavs/mixed_trip_02.wav": "28b01a8b4780260175622e65e5210de1df70677e872d7700cc49d0748111b41e",
+    "/dataset/sample_wavs/mixed_trip_03.wav": "15f5cf686f7ec996e32eb16bd679e67a75f7719ff9ba8cd887129bcfc7b1937c",
+    "/dataset/sample_wavs/mixed_trip_04.wav": "9fb9106b62b8a3640255348b54bd330a67716ef58be324e79f0aacf8c11e8040",
+    "/dataset/sample_wavs/mixed_trip_05.wav": "cd464c98ab504192e71d594b1f59a4377659e1f4c6bf0c385615ab1d198e1dbe",
+    "/dataset/sample_wavs/mixed_trip_06.wav": "c374f3c530f100056bca0dd22dbf80ae72dfa24d0623b77a1776e8d0676051d3",
+    "/dataset/sample_wavs/mixed_trip_07.wav": "8149014e803c7aede73325b6a5e540e3b855048b8d405216613faa335a7eefed",
+    "/dataset/sample_wavs/mixed_trip_08.wav": "fcb13d2028c8a1a5c65f1ffa109a635e1896ed248db436ce85369944c395ed2f",
+    "/dataset/sample_wavs/mixed_trip_09.wav": "7403aa85c003d5928ed4177a94b456d4c25b398307286d3a12abc930ff837e36",
+    "/dataset/sample_wavs/mixed_trip_10.wav": "3b7c7deb19a375e8bea95edd0d6e60b2cd9310951a62940b6fbe33ee556266aa",
+    "/dataset/sample_wavs/mixed_trip_11.wav": "4a27bbe7f2cf0af89297b98d012ecd9013e96a56e64555ee1076f3e5c0cb5720",
+    "/dataset/sample_wavs/mixed_trip_12.wav": "8e65702a8b71ace34447c32199b8eec5402710e76989d5fbe3dc5f1d19083d8a",
+    "/dataset/sample_wavs/mixed_trip_13.wav": "deb8b27311d75a6057b0d5e3b67ba6f31a4211f6c090702dc01dd88be62af910",
+    "/dataset/sample_wavs/mixed_trip_14.wav": "844a7e8ed40bd77658c080b57dbcd5585d743eb45482621d05bde34b71c3c61a",
+    "/dataset/sample_wavs/mixed_trip_15.wav": "67d43f9cd482a2df54c1cd270b41ec40223180181986fd38ce29f80a0f1497b6",
+    "/dataset/sample_wavs/mixed_trip_16.wav": "d464b00fde10c48a17e32eb7034b90c1d7fb3ebdfae815920f327651f5649dfc",
+    "/dataset/sample_wavs/mixed_trip_17.wav": "78ad97bcd63a80a6fab16036edff3fba6f9a023f20c96c75146d720f1daf6228",
+    "/dataset/sample_wavs/mixed_trip_18.wav": "9a4d376f42f13c02db6b8fd883d86ab8690043385aec797e0917b283ce1aa932",
+    "/dataset/sample_wavs/mixed_trip_19.wav": "b5322941653c05f9c50136ad192e0f1b07aab0e2be3893c0b29b6a00b38db361",
+    "/dataset/sample_wavs/mixed_trip_20.wav": "0cc27ea96469f2b36c25fbcbfb86abbd485592a7167021d2f35464745c280e4f"
+  },
+  "input_fingerprints_computed": "before_evaluation_and_reverified_after",
+  "git_commit": null,
+  "filter_threshold": 0.65,
+  "filter_threshold_source": "settings.filter_threshold（默认或 train_summary.json 的 val_tuned_filter_threshold，见 config 加载逻辑）",
+  "evidence_overlap": {
+    "benchmark_segment_ids": 100,
+    "trip_event_segment_ids": 80,
+    "benchmark_trip_overlap_segment_ids": 46,
+    "benchmark_in_test_segments": 100,
+    "trip_events_in_test_segments": 80,
+    "note": "benchmark、trip 与片段级评测共用同一批 test 源片段（交叠数见上），三组结果不是相互独立的证据，不得按独立样本合并解读。"
+  },
+  "trip_and_benchmark_enrollment": {
+    "AISHELL_S0764": [
+      "SEG-04974",
+      "SEG-04975",
+      "SEG-04976",
+      "SEG-04977"
+    ],
+    "AISHELL_S0765": [
+      "SEG-05012",
+      "SEG-05013",
+      "SEG-05014",
+      "SEG-05015"
+    ],
+    "AISHELL_S0766": [
+      "SEG-05050",
+      "SEG-05051",
+      "SEG-05052",
+      "SEG-05053"
+    ],
+    "AISHELL_S0767": [
+      "SEG-05088",
+      "SEG-05089",
+      "SEG-05090",
+      "SEG-05091"
+    ],
+    "AISHELL_S0768": [
+      "SEG-05126",
+      "SEG-05127",
+      "SEG-05128",
+      "SEG-05129"
+    ],
+    "AISHELL_S0769": [
+      "SEG-05164",
+      "SEG-05165",
+      "SEG-05166",
+      "SEG-05167"
+    ],
+    "AISHELL_S0770": [
+      "SEG-05202",
+      "SEG-05203",
+      "SEG-05204",
+      "SEG-05205"
+    ],
+    "AISHELL_S0901": [
+      "SEG-05240",
+      "SEG-05241",
+      "SEG-05242",
+      "SEG-05243"
+    ],
+    "AISHELL_S0902": [
+      "SEG-05278",
+      "SEG-05279",
+      "SEG-05280",
+      "SEG-05281"
+    ]
+  },
+  "verification_mode": "public_audio_onnx",
+  "runtime": {
+    "vad_mode": "silero_onnx",
+    "campp_mode": "campp_onnx",
+    "encoder_id": "campp_onnx:e6af4d4c444f3dab",
+    "audio_decoder_backend": "pyav",
+    "threshold_mode": "fixed",
+    "review_llm_mode": "mock"
+  },
+  "dataset_integrity": {
+    "total_segments": 5973,
+    "split_counts": {
+      "train": 3473,
+      "val": 750,
+      "cal": 750,
+      "test": 1000
+    },
+    "speakers_per_split": {
+      "train": 77,
+      "val": 18,
+      "cal": 18,
+      "test": 21
+    },
+    "recordings_per_split": {
+      "train": 683,
+      "val": 152,
+      "cal": 165,
+      "test": 213
+    },
+    "speaker_leakage_pairs": 0,
+    "recording_leakage_pairs": 0,
+    "source_hashes_verified": 4049,
+    "source_cross_split_count": 0
+  },
+  "model_footprint": {
+    "residual_blocks": 8,
+    "param_count": 672922,
+    "fp32_checkpoint_mb": 2.736,
+    "embedding_dim": 192
+  },
+  "broadcast_filter_test": {
+    "evaluation_scope": "pre_sliced_ground_truth_segments",
+    "test_segments_total": 1000,
+    "threshold": 0.65,
+    "natural_speech_recall_pct": 95.28,
+    "natural_speech_precision_pct": 100.0,
+    "driver_speech_recall_pct": 91.52,
+    "passenger_speech_recall_pct": 100.0,
+    "nontarget_filter_rate_pct": 100.0,
+    "overall_accuracy_pct": 97.1,
+    "confusion_matrix": {
+      "tn": 386,
+      "fp": 0,
+      "fn": 29,
+      "tp": 585
+    },
+    "independent_sources": {
+      "natural": 614,
+      "navigation": 51
+    },
+    "navigation_segments_per_source": 7.57,
+    "navigation_source_level_filter_rate_pct": 100.0,
+    "denominator_note": "片段级过滤率分母为复制混音片段数；独立底音口径见 independent_sources 与 navigation_source_level_filter_rate_pct（逐底音宏平均）。空类比率为 None（无样本）。"
+  },
+  "calibration_verification": {
+    "split": "cal",
+    "natural_segments_evaluated": 480,
+    "pair_stats": {
+      "drivers_count": 8,
+      "enrollment_segments": 32,
+      "enrollment_recordings": 8,
+      "probe_segments": 448,
+      "same_pairs": 208,
+      "diff_pairs": 3376,
+      "passenger_imposter_pairs": 1920,
+      "other_driver_imposter_pairs": 1456
+    },
+    "eer_pct": 1.037,
+    "eer_threshold": 0.6441,
+    "same_mean_cosine": 0.821,
+    "diff_mean_cosine": 0.427,
+    "calibration_scope": "ground_truth_natural_speech_pairs_unfiltered",
+    "calibration_scope_note": "配对取自真值自然语音，未经过 TinyAudioCNN 播报过滤；far_at_accept_pct 为未过滤口径，不是部署链路 FAR。部署口径见 filtered_conditional。",
+    "filtered_conditional": {
+      "scope": "probe_segments_passing_broadcast_filter",
+      "filter_threshold": 0.65,
+      "available": true,
+      "probe_segments_total": 480,
+      "probe_segments_passed_filter": 442,
+      "same_pairs_total": 208,
+      "same_pairs_passed_filter": 199,
+      "diff_pairs_total": 3376,
+      "diff_pairs_passed_filter": 3097,
+      "false_accepts_after_filter": 35,
+      "false_rejects_after_filter": 0,
+      "conditional_far_at_accept_pct": 1.13,
+      "conditional_frr_at_reject_pct": 0.0,
+      "deployment_far_at_accept_pct": 1.037,
+      "deployment_same_not_accepted_pct": 4.327
+    },
+    "calibrated_operating_point": {
+      "reject_threshold": 0.4169,
+      "accept_threshold": 0.6369,
+      "far_at_accept_pct": 1.185,
+      "frr_at_accept_pct": 0.0,
+      "frr_at_reject_pct": 0.0,
+      "manual_review_rate_pct": 50.167,
+      "same_manual_review_rate_pct": 0.0,
+      "diff_manual_review_rate_pct": 53.258,
+      "passenger_far_at_accept_pct": 1.25,
+      "other_driver_far_at_accept_pct": 1.099,
+      "false_accepts": 40,
+      "false_rejects": 0,
+      "reviews": 1798,
+      "artifact_path": "calibration_thresholds.json",
+      "targets_met": true
+    },
+    "fixed_reference_038_062": {
+      "reject_threshold": 0.38,
+      "accept_threshold": 0.62,
+      "far_at_accept_pct": 2.518,
+      "frr_at_accept_pct": 0.0,
+      "frr_at_reject_pct": 0.0,
+      "manual_review_rate_pct": 60.407,
+      "same_manual_review_rate_pct": 0.0,
+      "diff_manual_review_rate_pct": 64.129,
+      "passenger_far_at_accept_pct": 2.969,
+      "other_driver_far_at_accept_pct": 1.923,
+      "false_accepts": 85,
+      "false_rejects": 0,
+      "reviews": 2165
+    }
+  },
+  "test_speaker_verification": {
+    "split": "test",
+    "natural_segments_evaluated": 614,
+    "pair_stats": {
+      "drivers_count": 9,
+      "enrollment_segments": 36,
+      "enrollment_recordings": 9,
+      "probe_segments": 578,
+      "same_pairs": 306,
+      "diff_pairs": 4896,
+      "passenger_imposter_pairs": 2448,
+      "other_driver_imposter_pairs": 2448
+    },
+    "eer_pct": 0.49,
+    "eer_threshold": 0.5974,
+    "same_mean_cosine": 0.836,
+    "diff_mean_cosine": 0.2895,
+    "calibration_scope": "ground_truth_natural_speech_pairs_unfiltered",
+    "calibration_scope_note": "配对取自真值自然语音，未经过 TinyAudioCNN 播报过滤；far_at_accept_pct 为未过滤口径，不是部署链路 FAR。部署口径见 filtered_conditional。",
+    "filtered_conditional": {
+      "scope": "probe_segments_passing_broadcast_filter",
+      "filter_threshold": 0.65,
+      "available": true,
+      "probe_segments_total": 614,
+      "probe_segments_passed_filter": 585,
+      "same_pairs_total": 306,
+      "same_pairs_passed_filter": 281,
+      "diff_pairs_total": 4896,
+      "diff_pairs_passed_filter": 4696,
+      "false_accepts_after_filter": 2,
+      "false_rejects_after_filter": 0,
+      "conditional_far_at_accept_pct": 0.043,
+      "conditional_frr_at_reject_pct": 0.0,
+      "deployment_far_at_accept_pct": 0.041,
+      "deployment_same_not_accepted_pct": 9.477
+    },
+    "applied_calibrated_thresholds": {
+      "reject_threshold": 0.4169,
+      "accept_threshold": 0.6369,
+      "far_at_accept_pct": 0.041,
+      "frr_at_accept_pct": 1.307,
+      "frr_at_reject_pct": 0.0,
+      "manual_review_rate_pct": 14.591,
+      "same_manual_review_rate_pct": 1.307,
+      "diff_manual_review_rate_pct": 15.421,
+      "passenger_far_at_accept_pct": 0.0,
+      "other_driver_far_at_accept_pct": 0.082,
+      "false_accepts": 2,
+      "false_rejects": 0,
+      "reviews": 759
+    },
+    "fixed_reference_038_062": {
+      "reject_threshold": 0.38,
+      "accept_threshold": 0.62,
+      "far_at_accept_pct": 0.225,
+      "frr_at_accept_pct": 0.654,
+      "frr_at_reject_pct": 0.0,
+      "manual_review_rate_pct": 20.704,
+      "same_manual_review_rate_pct": 0.654,
+      "diff_manual_review_rate_pct": 21.957,
+      "passenger_far_at_accept_pct": 0.082,
+      "other_driver_far_at_accept_pct": 0.368,
+      "false_accepts": 11,
+      "false_rejects": 0,
+      "reviews": 1077
+    }
+  },
+  "end_to_end_vad_trips_test": {
+    "trips_evaluated": 20,
+    "thresholds_source": "fixed",
+    "applied_thresholds": {
+      "reject": 0.38,
+      "accept": 0.62
+    },
+    "counts": {
+      "any_match_trips": 18,
+      "detected": 80,
+      "events": 80,
+      "natural": 40,
+      "natural_passed": 38,
+      "passenger_events": 20,
+      "passenger_compared": 20,
+      "passenger_accepts": 0,
+      "driver_events": 20,
+      "driver_compared": 18,
+      "driver_accepted": 18,
+      "driver_missed": 0,
+      "driver_filtered": 2,
+      "driver_review": 0,
+      "driver_rejected": 0,
+      "navigation": 40,
+      "navigation_missed_by_vad": 0,
+      "navigation_filtered_by_model": 40,
+      "navigation_blocked": 40,
+      "trips_with_driver": 20,
+      "driver_hit_trips": 18,
+      "passenger_hit_without_driver_hit_trips": 0,
+      "other_driver_events": 0,
+      "other_driver_compared": 0,
+      "other_driver_accepts": 0,
+      "navigation_accepts": 0,
+      "any_match_trips_attributed": 18,
+      "unattributed_accept_windows": 0,
+      "low_coverage_accept_windows": 0,
+      "ambiguous_accept_windows": 0,
+      "trips_with_unattributed_accept": 0
+    },
+    "vad_speech_event_recall_pct": 100.0,
+    "e2e_natural_speech_recall_pct": 95.0,
+    "e2e_nontarget_filter_rate_pct": 100.0,
+    "any_match_trip_rate_pct": 90.0,
+    "driver_hit_trip_rate_pct": 90.0,
+    "driver_event_accept_rate_pct": 90.0,
+    "driver_compared_false_reject_rate_pct": 0.0,
+    "passenger_event_false_accept_rate_pct": 0.0,
+    "passenger_compared_false_accept_rate_pct": 0.0,
+    "other_driver_event_false_accept_rate_pct": null,
+    "other_driver_compared_false_accept_rate_pct": null,
+    "imposter_event_false_accept_rate_pct": 0.0,
+    "imposter_compared_false_accept_rate_pct": 0.0,
+    "navigation_event_false_accept_rate_pct": 0.0,
+    "attributed_any_match_trip_rate_pct": 90.0,
+    "any_match_scope_note": "any_match_trip_rate_pct 由整段 overall_decision 触发，含交叠≤50% 的未归因窗口；attributed_any_match_trip_rate_pct 仅计归因到真值事件的接受。"
+  },
+  "latency_benchmark_3s_cpu": {
+    "samples_benchmarked": 100,
+    "warmups_per_backend": 5,
+    "segment_duration_sec": 3.0,
+    "device": "cpu",
+    "concurrency": 1,
+    "torch_threads": 2,
+    "cpu_model": "Intel(R) Core(TM) i9-14900HX",
+    "logical_cores": 32,
+    "os": "Linux",
+    "torch_version": "2.16.0+cpu",
+    "scope": "decode, VAD, filter, optional speaker comparison; no HTTP or review ticket",
+    "pyav_ffmpeg_c_api_e2e_ms": {
+      "p50": 188.29,
+      "p90": 235.01,
+      "p95": 287.61,
+      "p99": 351.16,
+      "mean": 195.03
+    },
+    "pyav_comparisons": {
+      "completed": 79,
+      "decoder_fallbacks": 0,
+      "latency_ms": {
+        "p50": 190.81,
+        "p90": 245.19,
+        "p95": 289.42,
+        "p99": 352.0,
+        "mean": 203.32
+      },
+      "decisions": {
+        "ACCEPT_MATCH": 59,
+        "FILTERED_NON_TARGET": 21,
+        "REJECT_MISMATCH": 20
+      },
+      "trials": [
+        {
+          "segment_id": "SEG-04978",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 180.130839,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-04979",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 201.560255,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-04980",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 276.946741,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-04981",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 201.666853,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-04982",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 171.956576,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-04983",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 191.613757,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-04984",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 268.28362,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-04985",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 198.821097,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-04986",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 204.650646,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-04987",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 186.218793,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-04988",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 190.282335,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-04989",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 179.948502,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-04990",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 201.863663,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-04991",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 171.302486,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-04992",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 168.049024,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-04993",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 206.133679,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-04994",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 180.424514,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-04995",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 231.883529,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-04996",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 234.520036,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-04997",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 106.106418,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-04998",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 163.233343,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-04999",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 269.18524,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05000",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 206.503379,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05001",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 190.813945,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05002",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 190.269065,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05003",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 182.047272,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05004",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 166.174431,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05005",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 179.684491,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05006",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 224.741672,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05007",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 223.96817,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05008",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 206.998146,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05009",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 321.003392,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05010",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 285.915646,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05011",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 185.782887,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05016",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 198.176724,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05017",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 174.317161,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05018",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 351.124693,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05019",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 159.235774,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05020",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 218.4944,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05021",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 168.282859,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05022",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 338.899183,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05023",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 185.046083,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05024",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 197.549066,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05025",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 185.766324,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05026",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 190.528023,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05027",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 195.86515,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05028",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 355.087399,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05029",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 208.043488,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05030",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 182.490483,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05031",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 204.481644,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05032",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 211.586505,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05033",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 239.414138,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05034",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 209.984368,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05035",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 197.514376,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05036",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 228.135131,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05037",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 182.2954,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05038",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 188.153094,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05039",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 191.302833,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05040",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 171.773971,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05041",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 219.548376,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05320",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 177.858354,
+          "compared": true,
+          "decision": "REJECT_MISMATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05321",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 196.131448,
+          "compared": true,
+          "decision": "REJECT_MISMATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05322",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 154.021629,
+          "compared": true,
+          "decision": "REJECT_MISMATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05323",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 192.399711,
+          "compared": true,
+          "decision": "REJECT_MISMATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05324",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 189.051495,
+          "compared": true,
+          "decision": "REJECT_MISMATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05325",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 208.384147,
+          "compared": true,
+          "decision": "REJECT_MISMATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05326",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 188.43348,
+          "compared": true,
+          "decision": "REJECT_MISMATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05327",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 200.54808,
+          "compared": true,
+          "decision": "REJECT_MISMATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05328",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 182.953913,
+          "compared": true,
+          "decision": "REJECT_MISMATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05329",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 176.667322,
+          "compared": true,
+          "decision": "REJECT_MISMATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05330",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 175.19463,
+          "compared": true,
+          "decision": "REJECT_MISMATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05331",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 183.157566,
+          "compared": true,
+          "decision": "REJECT_MISMATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05332",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 173.229146,
+          "compared": true,
+          "decision": "REJECT_MISMATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05333",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 185.198092,
+          "compared": true,
+          "decision": "REJECT_MISMATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05334",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 179.98218,
+          "compared": true,
+          "decision": "REJECT_MISMATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05335",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 180.002744,
+          "compared": true,
+          "decision": "REJECT_MISMATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05336",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 195.730457,
+          "compared": true,
+          "decision": "REJECT_MISMATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05337",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 170.603098,
+          "compared": true,
+          "decision": "REJECT_MISMATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05338",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 183.954223,
+          "compared": true,
+          "decision": "REJECT_MISMATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05339",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 173.361295,
+          "compared": true,
+          "decision": "REJECT_MISMATCH",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05588",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 139.525363,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05589",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 122.965307,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05590",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 319.74412,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05591",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 171.741672,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05592",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 120.448461,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05593",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 162.610607,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05594",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 185.714935,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05595",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 165.565484,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05596",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 227.836316,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05597",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 147.677966,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05598",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 199.604015,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05599",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 146.287893,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05600",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 212.390983,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05601",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 222.133273,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05602",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 172.295365,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05603",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 122.78819,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05604",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 162.15702,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05605",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 100.105161,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05606",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 127.681532,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET",
+          "decoder_used": "pyav"
+        },
+        {
+          "segment_id": "SEG-05607",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 104.959748,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET",
+          "decoder_used": "pyav"
+        }
+      ]
+    },
+    "ffmpeg_cli_subprocess_e2e_ms": {
+      "p50": 388.75,
+      "p90": 449.45,
+      "p95": 468.78,
+      "p99": 500.87,
+      "mean": 389.21
+    },
+    "ffmpeg_cli_comparisons": {
+      "completed": 79,
+      "decoder_fallbacks": 0,
+      "latency_ms": {
+        "p50": 395.72,
+        "p90": 451.99,
+        "p95": 476.3,
+        "p99": 502.23,
+        "mean": 406.3
+      },
+      "decisions": {
+        "ACCEPT_MATCH": 59,
+        "FILTERED_NON_TARGET": 21,
+        "REJECT_MISMATCH": 20
+      },
+      "trials": [
+        {
+          "segment_id": "SEG-04978",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 393.786977,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-04979",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 380.509094,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-04980",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 401.910002,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-04981",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 468.448109,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-04982",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 507.298035,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-04983",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 417.291308,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-04984",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 402.611129,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-04985",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 412.398768,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-04986",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 450.781054,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-04987",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 491.915096,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-04988",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 400.035215,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-04989",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 486.481341,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-04990",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 438.103551,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-04991",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 413.177749,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-04992",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 443.021751,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-04993",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 500.806732,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-04994",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 364.066694,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-04995",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 450.084438,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-04996",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 398.808164,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-04997",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 403.096602,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-04998",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 407.898241,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-04999",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 457.817286,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05000",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 456.828894,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05001",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 444.998723,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05002",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 441.262697,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05003",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 440.253136,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05004",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 386.876161,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05005",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 449.383331,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05006",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 395.717935,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05007",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 398.195945,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05008",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 382.416064,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05009",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 373.111016,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05010",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 387.270184,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05011",
+          "role": "driver",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 435.233951,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05016",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 387.617989,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05017",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 387.563157,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05018",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 379.445772,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05019",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 364.483128,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05020",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 387.482315,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05021",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 382.404562,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05022",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 386.033568,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05023",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 394.690561,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05024",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 374.236122,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05025",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 371.401814,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05026",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 386.493619,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05027",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 391.809701,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05028",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 386.808689,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05029",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 475.169212,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05030",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 396.227393,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05031",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 388.481122,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05032",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 380.530925,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05033",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 389.725534,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05034",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 379.777927,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05035",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 405.849818,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05036",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 438.306708,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05037",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 376.762257,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05038",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 385.910727,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05039",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 371.59495,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05040",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 401.201055,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05041",
+          "role": "driver",
+          "template_id": "AISHELL_S0765",
+          "elapsed_ms": 377.171363,
+          "compared": true,
+          "decision": "ACCEPT_MATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05320",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 389.016546,
+          "compared": true,
+          "decision": "REJECT_MISMATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05321",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 387.288693,
+          "compared": true,
+          "decision": "REJECT_MISMATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05322",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 361.311339,
+          "compared": true,
+          "decision": "REJECT_MISMATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05323",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 391.386642,
+          "compared": true,
+          "decision": "REJECT_MISMATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05324",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 397.859194,
+          "compared": true,
+          "decision": "REJECT_MISMATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05325",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 400.292163,
+          "compared": true,
+          "decision": "REJECT_MISMATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05326",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 393.961942,
+          "compared": true,
+          "decision": "REJECT_MISMATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05327",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 399.90741,
+          "compared": true,
+          "decision": "REJECT_MISMATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05328",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 393.40572,
+          "compared": true,
+          "decision": "REJECT_MISMATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05329",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 399.477908,
+          "compared": true,
+          "decision": "REJECT_MISMATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05330",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 406.229467,
+          "compared": true,
+          "decision": "REJECT_MISMATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05331",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 385.940544,
+          "compared": true,
+          "decision": "REJECT_MISMATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05332",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 377.82412,
+          "compared": true,
+          "decision": "REJECT_MISMATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05333",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 443.766069,
+          "compared": true,
+          "decision": "REJECT_MISMATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05334",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 403.653874,
+          "compared": true,
+          "decision": "REJECT_MISMATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05335",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 382.086691,
+          "compared": true,
+          "decision": "REJECT_MISMATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05336",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 406.607008,
+          "compared": true,
+          "decision": "REJECT_MISMATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05337",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 351.602028,
+          "compared": true,
+          "decision": "REJECT_MISMATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05338",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 407.070025,
+          "compared": true,
+          "decision": "REJECT_MISMATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05339",
+          "role": "passenger",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 392.849245,
+          "compared": true,
+          "decision": "REJECT_MISMATCH",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05588",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 335.297622,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05589",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 326.480098,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05590",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 340.556769,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05591",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 316.754894,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05592",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 314.271336,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05593",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 311.497174,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05594",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 311.817722,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05595",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 325.698564,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05596",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 320.021793,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05597",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 320.92808,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05598",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 318.290141,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05599",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 326.146131,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05600",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 311.607097,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05601",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 324.469956,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05602",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 323.346731,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05603",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 325.156109,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05604",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 321.317959,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05605",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 316.637851,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05606",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 315.49343,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET",
+          "decoder_used": "ffmpeg_cli"
+        },
+        {
+          "segment_id": "SEG-05607",
+          "role": "nav_tts",
+          "template_id": "AISHELL_S0764",
+          "elapsed_ms": 314.474401,
+          "compared": false,
+          "decision": "FILTERED_NON_TARGET",
+          "decoder_used": "ffmpeg_cli"
+        }
+      ]
+    },
+    "decoder_fallbacks": 0
+  },
+  "calibration_checkpoint_updated": false,
+  "calibration_checkpoint_update_planned": false
+}

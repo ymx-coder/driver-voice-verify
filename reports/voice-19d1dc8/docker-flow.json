@@ -1,0 +1,152 @@
+{
+  "checked_at": "2026-12-31T18:56:19.312121+00:00",
+  "port": 28290,
+  "trip": "TRIP-01",
+  "health": {
+    "status": "ok"
+  },
+  "ready": {
+    "ready": true,
+    "filter_weights_loaded": true,
+    "vad_mode": "silero_onnx",
+    "campp_mode": "campp_onnx",
+    "review_llm_mode": "mock",
+    "audio_decoder_backend": "pyav",
+    "thresholds_source": "calibration_split_artifact",
+    "filter_threshold": 0.65,
+    "encoder_id": "campp_onnx:e6af4d4c444f3dab",
+    "auth_enabled": true,
+    "reviewer_auth_enabled": true,
+    "template_encryption_enabled": true,
+    "thresholds": {
+      "reject": 0.4169,
+      "accept": 0.6369
+    }
+  },
+  "enrollment": {
+    "driver_id": "demo-88dd1f6560",
+    "embedding_dim": 192,
+    "sample_count": 4,
+    "template_version": 1,
+    "campp_mode": "campp_onnx"
+  },
+  "same_trip_retry": {
+    "status": 201,
+    "version": 1
+  },
+  "with_audio": {
+    "trip_id": "TR-88dd1f6560",
+    "driver_id": "demo-88dd1f6560",
+    "trigger": "passenger_report",
+    "risk_ref": "feedback-88dd1f6560",
+    "audio_ref": "clip-88dd1f6560",
+    "version": 3,
+    "state": "verified",
+    "created_at": "2026-12-31T18:56:20.512140+00:00",
+    "history": [
+      {
+        "version": 1,
+        "action": "request_recheck",
+        "evidence_type": "recheck_request",
+        "evidence_ref": "REQ-88dd1f6560",
+        "referral_ref": null,
+        "actor": "demo-reviewer",
+        "at": "2026-12-31T18:56:20.575031+00:00",
+        "from_state": "pending",
+        "to_state": "awaiting_recheck"
+      },
+      {
+        "version": 2,
+        "action": "verify",
+        "evidence_type": "identity_recheck",
+        "evidence_ref": "RECHECK-88dd1f6560",
+        "referral_ref": null,
+        "actor": "demo-reviewer",
+        "at": "2026-12-31T18:56:20.590530+00:00",
+        "from_state": "awaiting_recheck",
+        "to_state": "verified"
+      }
+    ],
+    "encoder": "campp_onnx:e6af4d4c444f3dab",
+    "thresholds": [
+      0.4169,
+      0.6369
+    ],
+    "signal": "match_present",
+    "segments": [
+      {
+        "start_sec": 0.64,
+        "end_sec": 3.072,
+        "decision": "ACCEPT_MATCH"
+      },
+      {
+        "start_sec": 4.416,
+        "end_sec": 5.792,
+        "decision": "FILTERED_NON_TARGET"
+      },
+      {
+        "start_sec": 5.952,
+        "end_sec": 6.816,
+        "decision": "FILTERED_NON_TARGET"
+      },
+      {
+        "start_sec": 8.0,
+        "end_sec": 10.4,
+        "decision": "REJECT_MISMATCH"
+      },
+      {
+        "start_sec": 11.776,
+        "end_sec": 14.24,
+        "decision": "FILTERED_NON_TARGET"
+      }
+    ],
+    "template_version": 1,
+    "excluded_overlap_count": 0,
+    "filtered_broadcast_count": 3,
+    "compared_segment_count": 2,
+    "recommended_action": "verify_after_independent_check",
+    "policy_notice": "声纹仅作争议线索分诊，无法定位驾驶席，严禁单凭声纹自动判罚或改写注册模板。"
+  },
+  "without_audio": {
+    "trip_id": "NOAUDIO-88dd1f6560",
+    "driver_id": "demo-88dd1f6560",
+    "trigger": "identity_alert",
+    "risk_ref": "risk-88dd1f6560",
+    "audio_ref": null,
+    "version": 2,
+    "state": "referred",
+    "created_at": "2026-12-31T18:56:20.618204+00:00",
+    "history": [
+      {
+        "version": 1,
+        "action": "refer",
+        "evidence_type": "offline_review",
+        "evidence_ref": "CHECK-88dd1f6560",
+        "referral_ref": "RISK-88dd1f6560",
+        "actor": "demo-reviewer",
+        "at": "2026-12-31T18:56:20.632056+00:00",
+        "from_state": "pending",
+        "to_state": "referred"
+      }
+    ],
+    "encoder": null,
+    "thresholds": null,
+    "signal": "no_audio",
+    "segments": [],
+    "template_version": null,
+    "excluded_overlap_count": 0,
+    "filtered_broadcast_count": 0,
+    "compared_segment_count": 0,
+    "recommended_action": "request_external_recheck",
+    "policy_notice": "缺少授权音频，不推定违规；请按独立人脸或人工复核流程跟进。"
+  },
+  "template_version_after_review": 1,
+  "excluded_overlap": "inconclusive",
+  "duplicate_wrong_role_reused_evidence_stale": [
+    409,
+    403,
+    409,
+    409
+  ],
+  "test_template_removed": true
+}

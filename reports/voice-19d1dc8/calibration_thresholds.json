@@ -1,0 +1,17 @@
+{
+  "source_split": "cal",
+  "encoder_id": "campp_onnx:e6af4d4c444f3dab",
+  "calibration_scope": "ground_truth_natural_speech_pairs_unfiltered",
+  "source_split_evidence_verified": true,
+  "calibration_scope_note": "阈值在真值自然语音配对上标定，未经过 TinyAudioCNN 播报过滤；calibration_far_at_accept_pct 不是部署链路（过滤后）FAR，部署口径见评测报告的 filtered_conditional 指标。",
+  "reject_threshold": 0.4169,
+  "accept_threshold": 0.6369,
+  "calibration_far_at_accept_pct": 1.185,
+  "calibration_frr_at_reject_pct": 0.0,
+  "calibration_eer_pct": 1.037,
+  "calibration_manual_review_rate_pct": 50.167,
+  "calibration_same_manual_review_rate_pct": 0.0,
+  "calibration_diff_manual_review_rate_pct": 53.258,
+  "calibration_passenger_far_at_accept_pct": 1.25,
+  "calibration_other_driver_far_at_accept_pct": 1.099
+}

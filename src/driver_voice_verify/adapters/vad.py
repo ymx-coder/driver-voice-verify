@@ -250,7 +250,9 @@ class SileroOnnxVAD(VADAdapter):
             raise ValueError("Silero 输入签名不匹配。")
 
         def _dim_ok(dim: object, expected: int) -> bool:
-            return dim == expected
+            # 仓库固定的Silero模型将帧长和输出状态声明为动态维度。
+            # 静态维度在这里核对，动态维度由后续的576点探测帧实测。
+            return dim is None or dim == expected
 
         inp = inputs["input"]
         if inp.type != "tensor(float)" or len(inp.shape) != 2 or not _dim_ok(inp.shape[1], 576):
@@ -261,8 +263,8 @@ class SileroOnnxVAD(VADAdapter):
         if (
             state.type != "tensor(float)"
             or len(state.shape) != 3
-            or not _dim_ok(state.shape[0], 2)
-            or not _dim_ok(state.shape[2], 128)
+            or state.shape[0] != 2
+            or state.shape[2] != 128
         ):
             raise ValueError(
                 f"Silero state 须为 tensor(float) [2, batch, 128]，实际 {state.type} {state.shape}。"
@@ -277,7 +279,7 @@ class SileroOnnxVAD(VADAdapter):
         if "state" in prob_out.name.lower() or prob_out.type != "tensor(float)":
             raise ValueError("Silero 首个输出须为语音概率 tensor(float)，顺序疑似交换。")
         if state_out.type != "tensor(float)" or len(state_out.shape) != 3 or (
-            state_out.shape[0] != 2 or state_out.shape[2] != 128
+            not _dim_ok(state_out.shape[0], 2) or not _dim_ok(state_out.shape[2], 128)
         ):
             raise ValueError("Silero 第二个输出须为 state tensor(float) [2, batch, 128]。")
         if len(prob_out.shape) not in (1, 2) or (
