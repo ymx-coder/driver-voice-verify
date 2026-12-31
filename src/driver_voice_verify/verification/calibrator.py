@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import tempfile
 from collections.abc import Sequence
@@ -195,7 +196,22 @@ def save_calibrated_thresholds(
     if cal_eval.source_split is not None:
         evidence.append(cal_eval.source_split)
     if actual_splits is not None:
+        if isinstance(actual_splits, (str, bytes)) or not all(
+            isinstance(s, str) for s in actual_splits
+        ):
+            raise ValueError("actual_splits 必须为字符串序列。")
         evidence.extend(actual_splits)
+    for metric in (
+        cal_eval.far_at_accept_pct, cal_eval.frr_at_reject_pct, cal_eval.eer_pct,
+        cal_eval.manual_review_rate_pct, cal_eval.same_manual_review_rate_pct,
+        cal_eval.diff_manual_review_rate_pct, cal_eval.passenger_far_at_accept_pct,
+        cal_eval.other_driver_far_at_accept_pct,
+    ):
+        if metric is not None and (
+            isinstance(metric, bool) or not isinstance(metric, (int, float))
+            or not math.isfinite(metric)
+        ):
+            raise ValueError("校准指标必须为有限数值。")
     if any(split != "cal" for split in evidence):
         raise ValueError("阈值实际标定数据包含 cal 以外的 split，拒绝保存。")
     if (reject_threshold, accept_threshold) != (
@@ -230,7 +246,7 @@ def save_calibrated_thresholds(
         payload["calibration_other_driver_far_at_accept_pct"] = (
             cal_eval.other_driver_far_at_accept_pct
         )
-    serialized = json.dumps(payload, ensure_ascii=False, indent=2)
+    serialized = json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False)
     tmp_path: Path | None = None
     try:
         with tempfile.NamedTemporaryFile(
@@ -261,7 +277,20 @@ def load_calibrated_thresholds(
         return None
     if not encoder_id:
         raise ValueError("加载校准阈值必须指定当前 encoder_id，拒绝无绑定加载。")
-    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    raw = Path(path).read_bytes()
+    if len(raw) > 1_048_576:
+        raise ValueError("阈值文件异常过大。")
+    def _reject_constant(value: str) -> object:
+        raise ValueError(f"阈值文件含非标准 JSON 常量 {value}。")
+    try:
+        data = json.loads(raw.decode("utf-8"), parse_constant=_reject_constant)
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise ValueError("阈值文件不是合法 JSON。") from exc
+    if not isinstance(data, dict):
+        raise ValueError("阈值文件顶层必须为对象。")
+    for key in ("source_split", "encoder_id", "reject_threshold", "accept_threshold"):
+        if key not in data:
+            raise ValueError(f"阈值文件缺少必需键 {key}。")
     if data.get("source_split") != "cal":
         raise ValueError("阈值文件未标明来源为 cal 校准集。")
     saved_encoder = data.get("encoder_id")
@@ -269,7 +298,12 @@ def load_calibrated_thresholds(
         raise ValueError("阈值文件未绑定 encoder_id，拒绝套用到任何编码器（含 local_mock）。")
     if saved_encoder != encoder_id:
         raise ValueError("阈值与当前声纹编码器不匹配，请对当前模型重新校准。")
-    reject, accept = float(data["reject_threshold"]), float(data["accept_threshold"])
+    raw_reject, raw_accept = data["reject_threshold"], data["accept_threshold"]
+    if any(
+        isinstance(v, bool) or not isinstance(v, (int, float)) for v in (raw_reject, raw_accept)
+    ):
+        raise ValueError("阈值必须为数值。")
+    reject, accept = float(raw_reject), float(raw_accept)
     _check_thresholds(reject, accept)
     return reject, accept
 
@@ -284,7 +318,20 @@ def _build_pairs_core(
     source_sha256s: Sequence[str | None] | None = None,
 ) -> tuple[np.ndarray, np.ndarray, dict[str, int], list[str]]:
     """构造网约车司机核验样本对并返回每对对应的说话人角色，同时按录音与源文件指纹隔离注册/探测池。"""
-    embeddings = np.asarray(embeddings, dtype=np.float32)
+    for name, seq in (
+        ("speaker_ids", speaker_ids), ("speaker_roles", speaker_roles),
+        ("recording_ids", recording_ids),
+    ):
+        if seq is not None and (
+            isinstance(seq, (str, bytes)) or not all(isinstance(v, str) for v in seq)
+        ):
+            raise ValueError(f"{name} 必须为字符串序列。")
+    raw_emb = np.asarray(embeddings)
+    if raw_emb.dtype.kind not in "fiu":
+        raise ValueError("声纹向量必须为实数数组。")
+    embeddings = raw_emb.astype(np.float64)
+    if embeddings.ndim == 2 and embeddings.shape[1] != 192:
+        raise ValueError(f"声纹向量维度必须为 192，收到 {embeddings.shape[1]}。")
     if (
         embeddings.ndim != 2
         or len(embeddings) == 0
@@ -297,10 +344,13 @@ def _build_pairs_core(
         raise ValueError("每个片段应有对应的原始录音编号。")
     if source_sha256s is not None and len(source_sha256s) != len(speaker_ids):
         raise ValueError("每个片段应有对应的源录音指纹或 None。")
-    norms = np.linalg.norm(embeddings, axis=1, keepdims=True)
-    if not np.isfinite(norms).all() or np.any(norms <= 1e-8):
+    if not np.isfinite(embeddings).all():
         raise ValueError("声纹向量无效。")
-    embeddings = embeddings / norms
+    scales = np.max(np.abs(embeddings), axis=1, keepdims=True)
+    if np.any(scales == 0):
+        raise ValueError("声纹向量无效。")
+    scaled = embeddings / scales
+    embeddings = (scaled / np.linalg.norm(scaled, axis=1, keepdims=True)).astype(np.float32)
     by_speaker: dict[str, list[int]] = {}
     role_by_speaker: dict[str, str] = {}
     for idx, (spk, role) in enumerate(zip(speaker_ids, speaker_roles, strict=True)):
@@ -388,12 +438,14 @@ def _build_pairs_core(
     used_probe_indices: set[int] = set()
     pair_probe_indices: list[int] = []
 
-    for drv, tmpl in templates.items():
+    driver_order = list(templates)
+    all_scores = embeddings @ np.stack([templates[d] for d in driver_order]).T
+    for drv_pos, drv in enumerate(driver_order):
         # 同人样本对：该司机未参与注册的其余片段
         for idx in probe_indices_by_spk[drv]:
             used_probe_indices.add(idx)
             pair_probe_indices.append(idx)
-            scores.append(float(np.dot(embeddings[idx], tmpl)))
+            scores.append(float(all_scores[idx, drv_pos]))
             labels.append(1)
             pair_roles.append("driver")
 
@@ -408,7 +460,7 @@ def _build_pairs_core(
                     continue
                 used_probe_indices.add(idx)
                 pair_probe_indices.append(idx)
-                scores.append(float(np.dot(embeddings[idx], tmpl)))
+                scores.append(float(all_scores[idx, drv_pos]))
                 labels.append(0)
                 pair_roles.append(other_role)
                 if is_psg:

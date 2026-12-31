@@ -10,10 +10,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import numpy as np
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from driver_voice_verify.audio.features import extract_log_mel
-from driver_voice_verify.audio.ffmpeg_decoder import decode_audio_with_ffmpeg, validate_audio_path
+from driver_voice_verify.audio.ffmpeg_decoder import decode_audio_bytes
 from driver_voice_verify.data.splitter import verify_no_leakage
 from driver_voice_verify.schemas import SegmentMetadata
 
@@ -29,7 +29,12 @@ class FileSegment(SegmentMetadata):
     end_sec: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     sha256: str = ""
     # 同一底音经过独立混音后会产生不同的 WAV，单独保存源文件指纹。
-    source_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    source_sha256: str | None = Field(default=None, pattern=r"^[0-9a-fA-F]{64}$")
+
+    @field_validator("sha256", "source_sha256", mode="before")
+    @classmethod
+    def _lower_hash(cls, value: object) -> object:
+        return value.lower() if isinstance(value, str) else value
     snr_db: None = None
     seed: None = None
 
@@ -84,10 +89,17 @@ def iter_waveforms(
     rows: Iterable[FileSegment], audio_root: Path, *, importing: bool = False
 ) -> Iterator[np.ndarray]:
     """最多缓存一条原录音。按采样点切分，过滤器和声纹编码器使用完全相同的时间边界。"""
+    rows = list(rows)
+    if len(rows) > 1_000_000:
+        raise ValueError("标注行数超过上限。")
     root = audio_root.resolve(strict=True)
     files: dict[str, tuple[Path, str]] = {}
     ranges: dict[str, list[tuple[int, int]]] = defaultdict(list)
     previous = None
+    max_end_by_path: dict[str, float] = {}
+    for row in rows:
+        end = row.end_sec if row.end_sec is not None else row.start_sec + 3.0
+        max_end_by_path[row.path] = max(max_end_by_path.get(row.path, 0.0), float(end))
     for row in rows:
         rel = Path(row.path)
         if rel.anchor or ".." in rel.parts:
@@ -96,10 +108,20 @@ def iter_waveforms(
         if not path.is_relative_to(root):
             raise ValueError(f"{row.segment_id} 路径超出音频目录。")
         if path != previous:
-            validate_audio_path(path)
-            with path.open("rb") as f:
-                digest = hashlib.file_digest(f, "sha256").hexdigest()
-            pcm = decode_audio_with_ffmpeg(path, sample_rate=SAMPLE_RATE)
+            # 单次读取：哈希与解码同一份字节，消除 TOCTOU；长录音按标注放宽上限。
+            raw = path.read_bytes()
+            digest = hashlib.sha256(raw).hexdigest()
+            need_sec = max_end_by_path.get(row.path, 60.0)
+            if need_sec > 3600:
+                raise ValueError(f"{row.segment_id} 标注时长超过 3600 秒上限。")
+            pcm = decode_audio_bytes(
+                raw,
+                filename=path.name,
+                sample_rate=SAMPLE_RATE,
+                max_file_mb=max(20.0, len(raw) / 1_000_000 + 1),
+                max_duration_seconds=max(60.0, need_sec + 1.0),
+                timeout_seconds=120.0,
+            )
             previous = path
         if files.setdefault(digest, (path, row.recording_id)) != (path, row.recording_id):
             raise ValueError(f"{row.segment_id} 音频重复或同一文件被赋予多个录音编号。")
@@ -109,7 +131,7 @@ def iter_waveforms(
         right = round(row.end_sec * SAMPLE_RATE) if row.end_sec is not None else len(pcm)
         if right > len(pcm) or not 6400 <= right - left <= 48000:
             raise ValueError(f"{row.segment_id} 标注超界或片段长度不在 0.4 至 3 秒之间。")
-        clip = pcm[left:right]
+        clip = pcm[left:right].copy()
         if not np.isfinite(clip).all() or np.std(clip) < 1e-5:
             raise ValueError(f"{row.segment_id} 为空白或无效语音。")
         if importing:
@@ -137,6 +159,21 @@ def import_segments(manifest: Path, output_dir: Path) -> dict[str, object]:
     保持为空，可修正后直接重导入，不会残留已发布的无效数据集。
     """
     output_dir = Path(output_dir)
+    if output_dir.is_symlink():
+        raise ValueError("导入目标目录不得为符号链接。")
+    # 崩溃恢复：staging 中完整 payload 若目标为空则先恢复发布。
+    if output_dir.parent.is_dir():
+        for staging in sorted(output_dir.parent.glob(".import_staging_*")):
+            payload_dir = staging / "payload"
+            if (payload_dir / "segments.jsonl").is_file() and (
+                payload_dir / "features.npy"
+            ).is_file():
+                if not output_dir.exists():
+                    payload_dir.rename(output_dir)
+                elif output_dir.is_dir() and not any(output_dir.iterdir()):
+                    output_dir.rmdir()
+                    payload_dir.rename(output_dir)
+                break
     output_dir.mkdir(parents=True, exist_ok=True)
     if any(output_dir.iterdir()):
         raise FileExistsError("导入需要空目录，已存在的数据不会被覆盖。")
@@ -176,7 +213,9 @@ def import_segments(manifest: Path, output_dir: Path) -> dict[str, object]:
                 raise ValueError("导入特征矩阵形状或有限值校验失败，已中止发布。")
         finally:
             del check
-        # 单次重命名发布；失败时恢复空目标目录以便重导入。
+        # 单次重命名发布；发布前复查目标仍为空（防并发填充被覆盖）。
+        if any(output_dir.iterdir()):
+            raise FileExistsError("导入目标目录在导入期间被填充，已中止发布。")
         output_dir.rmdir()
         try:
             payload.rename(output_dir)

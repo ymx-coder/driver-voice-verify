@@ -21,7 +21,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 logger = logging.getLogger("driver_voice_verify.config")
 
-REVIEWER_ID_PATTERN = r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{1,63}$"
+REVIEWER_ID_PATTERN = r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$"
 _VALID_LOG_LEVELS = {"DEBUG", "INFO", "WARNING", "WARN", "ERROR", "CRITICAL", "FATAL"}
 _LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 
@@ -84,6 +84,17 @@ def validate_production_secrets(settings: Settings) -> None:
         raise ValueError("TEMPLATE_ENCRYPTION_KEY 不得包含控制字符。")
     if reviewer and (not api_token or reviewer == api_token):
         raise ValueError("复核服务与上游受理服务必须使用独立凭据")
+    _named_secrets = [
+        ("API_AUTH_TOKEN", api_token),
+        ("REVIEWER_API_TOKEN", reviewer),
+        ("TEMPLATE_ENCRYPTION_KEY", enc_key),
+        ("CAMPP_API_KEY", secret_value(settings.campp_api_key)),
+        ("REVIEW_LLM_API_KEY", secret_value(settings.review_llm_api_key)),
+    ]
+    for _i, (_n1, _v1) in enumerate(_named_secrets):
+        for _n2, _v2 in _named_secrets[_i + 1 :]:
+            if _v1 and _v1 == _v2:
+                raise ValueError(f"禁止将 {_n1} 与 {_n2} 设为相同值，跨服务密钥必须独立。")
     if settings.app_env != "production":
         return
     if len(api_token) < 24:
@@ -113,6 +124,14 @@ def _validate_external_url(name: str, url: str, *, production: bool) -> None:
     parts = urlsplit(url)
     if parts.scheme not in ("http", "https") or not parts.hostname:
         raise ValueError(f"{name} 必须是含主机名的 http/https URL。")
+    try:
+        _port = parts.port
+    except ValueError as exc:
+        raise ValueError(f"{name} 端口非法。") from exc
+    if parts.username or parts.password:
+        raise ValueError(f"{name} 不得包含 userinfo 凭据，请使用独立密钥配置。")
+    if parts.query or parts.fragment:
+        raise ValueError(f"{name} 不得包含 query/fragment。")
     if production and parts.scheme != "https" and parts.hostname.lower() not in _LOCAL_HOSTS:
         raise ValueError(f"生产环境 {name} 必须使用 https（本机回环地址除外）。")
 
@@ -124,6 +143,7 @@ class Settings(BaseSettings):
         env_file=".env",
         env_file_encoding="utf-8",
         extra="ignore",
+        validate_assignment=True,
     )
 
     app_env: Literal["development", "production"] = Field(default="development")
@@ -137,9 +157,9 @@ class Settings(BaseSettings):
     sample_rate: int = Field(default=16000, ge=16000, le=16000)
     segment_seconds: float = Field(default=3.0, gt=0.5, le=15.0)
     n_mels: int = Field(default=64, ge=64, le=64)
-    n_fft: int = Field(default=512, gt=0)
-    win_length: int = Field(default=400, gt=0)
-    hop_length: int = Field(default=320, gt=0)
+    n_fft: int = Field(default=512, gt=0, le=8192)
+    win_length: int = Field(default=400, gt=0, le=8192)
+    hop_length: int = Field(default=320, ge=40, le=8192)
 
     max_audio_file_mb: float = Field(default=20.0, gt=0.1, le=200.0)
     max_audio_duration_seconds: float = Field(default=60.0, gt=1.0, le=600.0)
@@ -207,7 +227,7 @@ class Settings(BaseSettings):
     @classmethod
     def _validate_reviewer_id(cls, value: object) -> object:
         if isinstance(value, str) and not re.fullmatch(REVIEWER_ID_PATTERN, value):
-            raise ValueError("REVIEWER_ID 只能包含字母、数字、_、.、-，长度 2-64。")
+            raise ValueError("REVIEWER_ID 只能包含字母、数字、_、.、-，长度 1-64。")
         return value
 
     @model_validator(mode="after")

@@ -222,11 +222,15 @@ def test_calibration_scope_and_filtered_conditional(tmp_path: Path) -> None:
         encoder_id = "local_mock:unit"
         requires_waveform = False
 
-        def extract_batch(self, feats):
-            vectors = np.zeros((len(feats), 192))
-            vectors[0, 0] = vectors[1, 0] = 1
-            vectors[2, 1] = 1
-            return vectors
+        def __init__(self):
+            self.calls = 0
+
+        def extract_embedding(self, feats):
+            index = self.calls % 3
+            self.calls += 1
+            vector = np.zeros(192)
+            vector[0 if index < 2 else 1] = 1
+            return vector
 
     class PassFilter(TinyAudioCNN):
         def predict_natural_speech_prob(self, x):
@@ -398,11 +402,8 @@ def test_cache_identity_and_revision(tmp_path: Path, monkeypatch) -> None:
 # 11. 其他司机注册场次的乘客仍是冒充者，不被全局删除
 def test_passenger_in_other_driver_enrollment_retained() -> None:
     # D1 注册 trip-a，D2 注册 trip-b；乘客 P 在 trip-b（D2 注册场次）与 trip-c 各一段。
-    vectors = np.array([
-        [1, 0], [1, 0],          # D1 注册 + 探测
-        [0, 1], [0, 1],          # D2 注册 + 探测
-        [1, 0], [1, 0],          # P trip-b + trip-c（与 D1 同向）
-    ], dtype=np.float32)
+    vectors = np.zeros((6, 192), dtype=np.float32)
+    vectors[:, :2] = [[1, 0], [1, 0], [0, 1], [0, 1], [1, 0], [1, 0]]
     scores, labels, counts = build_driver_verification_pairs(
         vectors,
         ["D1", "D1", "D2", "D2", "P", "P"],
@@ -691,12 +692,14 @@ def test_dataset_contracts() -> None:
         build_balanced_sampler(np.array([0.0, 1.0, 0.5]))
     with pytest.raises(ValueError, match="两个类别"):
         build_balanced_sampler(np.array([1, 1, 1]))
-    # augment 每次取样派生独立 generator：同一样本两次增强结果不同
+    # augment 由 (seed, epoch, index) 决定：同 epoch 可复现，换 epoch 不同
     ds = LogMelFilterDataset(np.ones((2, 64, 149), np.float32), np.array([0, 1]),
                              augment=True, seed=3)
     first, _ = ds[0]
     second, _ = ds[0]
-    assert not torch.equal(first, second)
+    assert torch.equal(first, second)
+    ds.set_epoch(1)
+    assert not torch.equal(first, ds[0][0])
     with pytest.raises(IndexError):
         ds[5]
 

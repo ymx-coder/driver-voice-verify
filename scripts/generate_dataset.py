@@ -93,7 +93,7 @@ def _check_output_dir_conflict(output_dir: Path, *, force: bool = False) -> None
         )
 
 
-def _atomic_publish_dir(staging_dir: Path, target_dir: Path, backup_root: Path) -> None:
+def _atomic_publish_dir(staging_dir: Path, target_dir: Path, backup_root: Path, *, force: bool = False) -> None:
     """通过同父目录重命名实现目录级原子切换，失败时自动回滚既有目录。"""
     if not target_dir.exists():
         staging_dir.rename(target_dir)
@@ -105,6 +105,8 @@ def _atomic_publish_dir(staging_dir: Path, target_dir: Path, backup_root: Path) 
     backup_dir = backup_root / "previous_target"
     target_dir.rename(backup_dir)
     try:
+        # rename 后复查：检查与发布之间放入的无关文件不得被整目录替换删除。
+        _check_output_dir_conflict(backup_dir, force=force)
         staging_dir.rename(target_dir)
     except Exception:
         if not target_dir.exists() and backup_dir.exists():
@@ -308,7 +310,7 @@ def generate_dataset(
 
         # 全部产物完整写完后再原子切换发布至目标目录
         _check_output_dir_conflict(output_dir, force=force)
-        _atomic_publish_dir(staging_dir, output_dir, tmp_root_path)
+        _atomic_publish_dir(staging_dir, output_dir, tmp_root_path, force=force)
     return summary
 
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hmac
 import re
 import time
@@ -28,7 +29,7 @@ from fastapi import (
 )
 from fastapi import Path as FastAPIPath
 from fastapi.responses import HTMLResponse, JSONResponse
-from pydantic import BaseModel, Field, TypeAdapter, ValidationError
+from pydantic import BaseModel, Field, SecretStr, TypeAdapter, ValidationError
 
 from driver_voice_verify.config import (
     Settings,
@@ -52,9 +53,9 @@ from driver_voice_verify.verification.trip_review import (
     TripReviews,
 )
 
-DRIVER_ID_PATTERN = r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{1,63}$"
-TRIP_ID_PATTERN = r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{1,79}$"
-TICKET_ID_PATTERN = r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{1,79}$"
+DRIVER_ID_PATTERN = r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$"
+TRIP_ID_PATTERN = r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}$"
+TICKET_ID_PATTERN = r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}$"
 MAX_ENROLL_FILES = 16
 MAX_OVERLAP_INTERVALS = 64
 MAX_PAGE_OFFSET = 1_000_000
@@ -72,6 +73,7 @@ def _sanitize_request_id(raw: str | None) -> str:
 @dataclass
 class VerifyTelemetry:
     requests_total: int = 0
+    not_ready_total: int = 0
     verifications_total: int = 0
     manual_reviews_created: int = 0
     filtered_segments_total: int = 0
@@ -83,6 +85,7 @@ class VerifyTelemetry:
         )
         return {
             "requests_total": self.requests_total,
+            "not_ready_total": self.not_ready_total,
             "verifications_total": self.verifications_total,
             "manual_reviews_created": self.manual_reviews_created,
             "filtered_segments_total": self.filtered_segments_total,
@@ -109,22 +112,16 @@ def create_app(
     # 不能各取一份，否则可用开发 settings 的鉴权配生产 pipeline（或反之）绕过密钥检查。
     if settings is not None and pipe_settings is not None and settings is not pipe_settings:
         mismatched = []
-        for field_name in (
-            "app_env",
-            "reviewer_id",
-            "store_db_path",
-            "campp_endpoint_url",
-            "review_llm_base_url",
-            "verify_reject_threshold",
-            "verify_accept_threshold",
-            "filter_threshold",
-        ):
-            if getattr(settings, field_name, None) != getattr(pipe_settings, field_name, None):
-                mismatched.append(field_name)
-        for field_name in ("api_auth_token", "reviewer_api_token", "template_encryption_key"):
-            if secret_value(getattr(settings, field_name, None)) != secret_value(
-                getattr(pipe_settings, field_name, None)
-            ):
+        for field_name in Settings.model_fields:
+            left = getattr(settings, field_name, None)
+            right = getattr(pipe_settings, field_name, None)
+            if isinstance(left, SecretStr) or isinstance(right, SecretStr):
+                same = secret_value(left) == secret_value(right)
+            elif isinstance(left, Path) or isinstance(right, Path):
+                same = str(left) == str(right)
+            else:
+                same = left == right
+            if not same:
                 mismatched.append(field_name)
         if mismatched:
             raise ValueError(
@@ -134,19 +131,33 @@ def create_app(
     validate_production_secrets(cfg)
     if pipe_settings is not None and pipe_settings is not cfg:
         validate_production_secrets(pipe_settings)
+    # 构造后绕过赋值校验改写的数值边界在此复核（object.__setattr__ 等）。
+    for candidate in {id(cfg): cfg, id(pipe_settings): pipe_settings}.values():
+        if candidate is not None:
+            data = candidate.model_dump()
+            for key in list(data):
+                raw = getattr(candidate, key, None)
+                if isinstance(raw, SecretStr):
+                    data[key] = secret_value(raw)
+            Settings.model_validate(data)
     # 每个 app 实例独立子 logger，级别互不踩踏（bug 51）。
     logger = setup_logging(cfg.log_level, name=f"driver_voice_verify.app.{uuid.uuid4().hex[:8]}")
     # 延迟模型加载与 SQLite 建表，导入应用工厂不访问驾驶员数据库。
     pipe: DriverVoiceVerificationPipeline
     reviews: TripReviews
     limiter: CapacityLimiter
+    db_limiter: CapacityLimiter
+    inflight = 0
+    trip_locks: dict[str, asyncio.Lock] = {}
     spans = TypeAdapter(list[SpeechInterval])
     telemetry = VerifyTelemetry()
 
     @asynccontextmanager
     async def lifespan(app_instance: FastAPI) -> AsyncIterator[None]:
-        nonlocal pipe, limiter, reviews
+        nonlocal pipe, limiter, reviews, db_limiter
+        telemetry.__init__()
         limiter = CapacityLimiter(cfg.inference_concurrency)
+        db_limiter = CapacityLimiter(8)
         pipe = pipeline or await to_thread.run_sync(
             partial(DriverVoiceVerificationPipeline, settings=cfg)
         )
@@ -170,6 +181,11 @@ def create_app(
             yield
         finally:
             app_instance.state.ready = False
+            # 关闭时排空在途请求（上限 5s），不截断已开始的落库。
+            for _ in range(50):
+                if inflight <= 0:
+                    break
+                await asyncio.sleep(0.1)
 
     app = FastAPI(
         title="网约车司机声纹核验与导航播报过滤服务",
@@ -182,21 +198,30 @@ def create_app(
 
     @app.middleware("http")
     async def trace_middleware(request: Request, call_next: Any) -> Any:
+        nonlocal inflight
         request_id = _sanitize_request_id(request.headers.get("X-Request-ID"))
         request.state.request_id = request_id
         if not app.state.ready and request.url.path != "/healthz":
+            telemetry.not_ready_total += 1
             return JSONResponse(
                 status_code=503,
                 content={"ready": False, "request_id": request_id},
                 headers={"X-Request-ID": request_id},
             )
-        telemetry.requests_total += 1
+        is_health = request.url.path == "/healthz"
+        if not is_health:
+            telemetry.requests_total += 1
+        inflight += 1
         t0 = time.perf_counter()
-        response = await call_next(request)
+        try:
+            response = await call_next(request)
+        finally:
+            inflight -= 1
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
-        telemetry.latencies_ms.append(elapsed_ms)
-        if len(telemetry.latencies_ms) > 500:
-            del telemetry.latencies_ms[:-500]
+        if not is_health:
+            telemetry.latencies_ms.append(elapsed_ms)
+            if len(telemetry.latencies_ms) > 500:
+                del telemetry.latencies_ms[:-500]
         response.headers["X-Request-ID"] = request_id
         response.headers["X-Process-Time-Ms"] = f"{elapsed_ms:.2f}"
         return response
@@ -322,22 +347,42 @@ def create_app(
 
     @app.post("/api/v1/trip-reviews", status_code=201, tags=["trip-review"], dependencies=[AuthDep])
     async def open_trip_review(
-        trip_id: Annotated[str, Form(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{1,79}$")],
+        trip_id: Annotated[str, Form(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}$")],
         driver_id: Annotated[str, Form(pattern=DRIVER_ID_PATTERN)],
         trigger: Annotated[Trigger, Form()],
-        risk_ref: Annotated[str, Form(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{1,79}$")],
-        audio_ref: Annotated[str | None, Form(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{1,79}$")] = None,
+        risk_ref: Annotated[str, Form(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}$")],
+        audio_ref: Annotated[str | None, Form(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}$")] = None,
         file: UploadFile | None = None,
         overlap_intervals: Annotated[str, Form(max_length=16384)] = "[]",
     ) -> dict:
         """上游已标记的争议行程。只处理授权片段，一次建单，不按每个说话人重复派单。"""
+        lock = trip_locks.setdefault(trip_id, asyncio.Lock())
+        async with lock:
+            return await _open_trip_review_locked(
+                trip_id=trip_id, driver_id=driver_id, trigger=trigger,
+                risk_ref=risk_ref, audio_ref=audio_ref, file=file,
+                overlap_intervals=overlap_intervals,
+            )
+
+    async def _open_trip_review_locked(
+        *, trip_id: str, driver_id: str, trigger: Trigger, risk_ref: str,
+        audio_ref: str | None, file: UploadFile | None, overlap_intervals: str,
+    ) -> dict:
         overlaps = parse_overlaps(overlap_intervals)
         if bool(file) != bool(audio_ref) or (not file and overlaps):
             raise HTTPException(
                 status_code=422, detail="上传时需一并提供音频凭据编号，缺录音时不传两者"
             )
-        # 在读取音频与运行模型推理前先做快速查重拦截，避免重复建单浪费算力
-        if await to_thread.run_sync(reviews.exists, trip_id):
+        # 同 trip_id 已在进程内锁串行；锁内复查，相同 payload 幂等返回已有单。
+        if await to_thread.run_sync(reviews.exists, trip_id, limiter=db_limiter):
+            existing = await to_thread.run_sync(reviews.get, trip_id, limiter=db_limiter)
+            if (
+                existing.get("driver_id") == driver_id
+                and existing.get("trigger") == trigger
+                and existing.get("risk_ref") == risk_ref
+                and existing.get("audio_ref") == audio_ref
+            ):
+                return existing
             raise ReviewConflict("行程已建单，请查询原处理记录")
         result = None
         if file:
@@ -368,29 +413,33 @@ def create_app(
         )
 
     @app.get("/api/v1/trip-reviews", tags=["trip-review"], dependencies=[ReviewerDep])
-    def pending_trips(
+    async def pending_trips(
         response: Response,
         limit: int = Query(default=50, ge=1, le=200),
         offset: int = Query(default=0, ge=0, le=MAX_PAGE_OFFSET),
     ) -> list[dict]:
-        items, total = reviews.pending(limit, offset=offset)
+        items, total = await to_thread.run_sync(
+            partial(reviews.pending, limit, offset=offset), limiter=db_limiter
+        )
         response.headers["X-Total-Count"] = str(total)
         response.headers["X-Has-More"] = "true" if offset + len(items) < total else "false"
         return items
 
     @app.get("/api/v1/trip-reviews/{trip_id}", tags=["trip-review"], dependencies=[ReviewerDep])
-    def trip_details(
+    async def trip_details(
         trip_id: Annotated[str, FastAPIPath(pattern=TRIP_ID_PATTERN)],
     ) -> dict:
-        return reviews.get(trip_id)
+        return await to_thread.run_sync(reviews.get, trip_id, limiter=db_limiter)
 
     @app.post("/api/v1/trip-reviews/{trip_id}/actions", tags=["trip-review"])
-    def review_trip(
+    async def review_trip(
         trip_id: Annotated[str, FastAPIPath(pattern=TRIP_ID_PATTERN)],
         body: ReviewAction,
         actor: str = ReviewerDep,
     ) -> dict:
-        return reviews.act(trip_id, body, actor)
+        return await to_thread.run_sync(
+            partial(reviews.act, trip_id, body, actor), limiter=db_limiter
+        )
 
     @app.post(
         "/api/v1/drivers/enroll",
@@ -419,16 +468,16 @@ def create_app(
         )
 
     @app.delete("/api/v1/drivers/{driver_id}", tags=["voiceprint"], dependencies=[AuthDep])
-    def api_delete_driver(
+    async def api_delete_driver(
         driver_id: Annotated[str, FastAPIPath(pattern=DRIVER_ID_PATTERN)],
     ) -> dict[str, Any]:
         detailed = getattr(pipe.store, "delete_driver_detailed", None)
         if detailed is not None:
-            result = detailed(driver_id)
+            result = await to_thread.run_sync(detailed, driver_id, limiter=db_limiter)
             if result["status"] == "not_found":
                 raise HTTPException(status_code=404, detail=f"司机声纹模板不存在: {driver_id}")
             return {"driver_id": driver_id, "deleted": True, **result}
-        deleted = pipe.store.delete_driver(driver_id)
+        deleted = await to_thread.run_sync(pipe.store.delete_driver, driver_id, limiter=db_limiter)
         if not deleted:
             raise HTTPException(status_code=404, detail=f"司机声纹模板不存在: {driver_id}")
         return {"driver_id": driver_id, "deleted": True}
@@ -473,7 +522,7 @@ def create_app(
         tags=["manual-review"],
         dependencies=[ReviewerDep],
     )
-    def api_list_reviews(
+    async def api_list_reviews(
         response: Response,
         status: Literal["PENDING", "CONFIRMED_MATCH", "CONFIRMED_MISMATCH", "ALL"] = Query(
             default="PENDING"
@@ -482,8 +531,12 @@ def create_app(
         offset: int = Query(default=0, ge=0, le=MAX_PAGE_OFFSET),
     ) -> list[ReviewTicket]:
         # 片段级复核队列分页 + 总数头（bug 29），最旧工单可经 offset 到达。
-        items, total = pipe.store.list_review_tickets_page(
-            status=None if status == "ALL" else status, limit=limit, offset=offset
+        items, total = await to_thread.run_sync(
+            partial(
+                pipe.store.list_review_tickets_page,
+                status=None if status == "ALL" else status, limit=limit, offset=offset,
+            ),
+            limiter=db_limiter,
         )
         response.headers["X-Total-Count"] = str(total)
         response.headers["X-Has-More"] = "true" if offset + len(items) < total else "false"
@@ -494,7 +547,7 @@ def create_app(
         response_model=ReviewTicket,
         tags=["manual-review"],
     )
-    def api_resolve_review(
+    async def api_resolve_review(
         ticket_id: Annotated[str, FastAPIPath(pattern=TICKET_ID_PATTERN)],
         body: ResolveReviewRequest,
         actor: str = ReviewerDep,
@@ -509,10 +562,14 @@ def create_app(
             if body.reviewer_id is None:
                 raise HTTPException(status_code=422, detail="缺少 reviewer_id")
             reviewer_id = body.reviewer_id
-        resolved = pipe.store.resolve_review_ticket(
-            ticket_id=ticket_id,
-            resolution=body.resolution,
-            reviewer_id=reviewer_id,
+        resolved = await to_thread.run_sync(
+            partial(
+                pipe.store.resolve_review_ticket,
+                ticket_id=ticket_id,
+                resolution=body.resolution,
+                reviewer_id=reviewer_id,
+            ),
+            limiter=db_limiter,
         )
         if resolved is None:
             raise HTTPException(status_code=404, detail=f"复核工单不存在: {ticket_id}")

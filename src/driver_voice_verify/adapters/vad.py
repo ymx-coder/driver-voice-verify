@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import logging
 import math
+import threading
+import time
 from abc import ABC, abstractmethod
 from pathlib import Path
 
@@ -59,8 +61,8 @@ class OfflineAcousticVAD(VADAdapter):
         _validate_vad_params(
             frame_ms=frame_ms, min_speech_sec=min_speech_sec, min_silence_sec=min_silence_sec
         )
-        if frame_ms <= 0 or frame_ms > 1000:
-            raise ValueError(f"frame_ms 必须属于 (0, 1000]，收到 {frame_ms!r}。")
+        if frame_ms < 1 or frame_ms > 1000:
+            raise ValueError(f"frame_ms 必须属于 [1, 1000]，收到 {frame_ms!r}。")
         if min_speech_sec <= 0:
             raise ValueError(f"min_speech_sec 必须为正值，收到 {min_speech_sec!r}。")
         if min_silence_sec < 0:
@@ -91,20 +93,25 @@ class OfflineAcousticVAD(VADAdapter):
         if total_sec < self._min_speech_sec:
             return []
 
-        frame_len = max(1, int(sample_rate * self._frame_ms / 1000.0))
+        frame_len = max(2, int(sample_rate * self._frame_ms / 1000.0))
         frame_sec = frame_len / float(sample_rate)
         n_frames = len(wav) // frame_len
         if n_frames == 0:
             return []
 
-        trimmed = wav[: n_frames * frame_len].reshape(n_frames, frame_len)
-        rms = np.sqrt(np.mean(trimmed.astype(np.float64) ** 2, axis=1) + 1e-10)
+        trimmed = wav[: n_frames * frame_len].reshape(n_frames, frame_len).astype(np.float64)
+        # 逐帧去直流：恒定电平不是语音，不能靠 RMS 冒充活动帧。
+        trimmed = trimmed - trimmed.mean(axis=1, keepdims=True)
+        rms = np.sqrt(np.mean(trimmed**2, axis=1) + 1e-10)
         zcr = np.mean(np.abs(np.diff(np.signbit(trimmed).astype(np.int8), axis=1)), axis=1)
 
         # 自适应底噪门限（兼容不同车厢路噪水平）
         noise_floor = float(np.percentile(rms, 15))
         peak_rms = float(np.percentile(rms, 95))
         threshold = max(noise_floor * 2.1, peak_rms * 0.14, 0.012)
+        if noise_floor > 0.35 * peak_rms:
+            # 恒定电平（持续音调）：底噪即信号本身，门限按峰值比例取。
+            threshold = max(peak_rms * 0.6, 0.012)
         active = (rms >= threshold) & (zcr <= 0.45)
 
         # 帧取整用四舍五入而非向上取整：0.40 s / 30 ms = 13.33 帧，
@@ -154,8 +161,14 @@ class OfflineAcousticVAD(VADAdapter):
                 )
             )
 
-        # 若整段短音频本身即是一条活跃语段，兜底返回整段
-        if not results and peak_rms >= 0.015:
+        # 短音频兜底仅限短录音且多数帧确为活动帧；长录音噪声/短促声不得整段冒充语音。
+        if (
+            not results
+            and peak_rms >= 0.015
+            and total_sec <= max(1.0, 2.0 * self._min_speech_sec)
+            and float(np.median(zcr)) <= 0.45
+            and float(np.mean(rms >= 0.5 * peak_rms)) >= 0.5
+        ):
             results = [SpeechInterval(start_sec=0.0, end_sec=round(total_sec, 3), confidence=0.85)]
 
         if self._max_segment_sec is not None:
@@ -203,6 +216,9 @@ class SileroOnnxVAD(VADAdapter):
             raise ValueError(f"min_speech_sec 必须为正值，收到 {min_speech_sec!r}。")
         self._fallback = fallback or OfflineAcousticVAD(min_speech_sec=min_speech_sec)
         self._session = None
+        self._state_lock = threading.Lock()
+        self._consecutive_failures = 0
+        self._disabled_until = 0.0
         self._strict = strict
         self._min_speech_sec = float(min_speech_sec)
         try:
@@ -234,7 +250,7 @@ class SileroOnnxVAD(VADAdapter):
             raise ValueError("Silero 输入签名不匹配。")
 
         def _dim_ok(dim: object, expected: int) -> bool:
-            return dim == expected or isinstance(dim, str) or dim is None
+            return dim == expected
 
         inp = inputs["input"]
         if inp.type != "tensor(float)" or len(inp.shape) != 2 or not _dim_ok(inp.shape[1], 576):
@@ -255,43 +271,72 @@ class SileroOnnxVAD(VADAdapter):
         if sr.type != "tensor(int64)" or len(sr.shape) not in (0, 1):
             raise ValueError(f"Silero sr 须为 tensor(int64) 标量，实际 {sr.type} {sr.shape}。")
         outputs = session.get_outputs()  # type: ignore[attr-defined]
-        if len(outputs) < 2:
-            raise ValueError("Silero 输出须包含概率与新 state 两项。")
+        if len(outputs) != 2:
+            raise ValueError("Silero 输出须恰含概率与新 state 两项。")
+        prob_out, state_out = outputs
+        if "state" in prob_out.name.lower() or prob_out.type != "tensor(float)":
+            raise ValueError("Silero 首个输出须为语音概率 tensor(float)，顺序疑似交换。")
+        if state_out.type != "tensor(float)" or len(state_out.shape) != 3 or (
+            state_out.shape[0] != 2 or state_out.shape[2] != 128
+        ):
+            raise ValueError("Silero 第二个输出须为 state tensor(float) [2, batch, 128]。")
+        if len(prob_out.shape) not in (1, 2) or (
+            len(prob_out.shape) == 2 and prob_out.shape[1] not in (1, None)
+        ):
+            raise ValueError("Silero 概率输出形状须为 [batch] 或 [batch, 1]。")
 
     @staticmethod
     def _probe(session: object) -> None:
         """加载期探活推理：签名看着对但实际跑不通的模型在启动期就暴露并走 fallback。"""
         state = np.zeros((2, 1, 128), dtype=np.float32)
-        outputs = session.run(  # type: ignore[attr-defined]
-            None,
-            {
-                "input": np.zeros((1, 576), dtype=np.float32),
-                "state": state,
-                "sr": np.array(16000, dtype=np.int64),
-            },
-        )
-        prob = float(np.asarray(outputs[0], dtype=np.float64).item())
-        new_state = np.asarray(outputs[1])
-        if not 0.0 <= prob <= 1.0:
-            raise ValueError("Silero 探活输出无效语音概率。")
-        if new_state.shape != (2, 1, 128) or not np.isfinite(new_state).all():
-            raise ValueError("Silero 探活输出 state 形状/数值无效。")
+        t = np.arange(576, dtype=np.float32) / 16000.0
+        probes = [
+            np.zeros((1, 576), dtype=np.float32),
+            (0.3 * np.sin(2 * np.pi * 200 * t)).reshape(1, 576).astype(np.float32),
+        ]
+        for probe_input in probes:
+            try:
+                outputs = session.run(  # type: ignore[attr-defined]
+                    None,
+                    {
+                        "input": probe_input,
+                        "state": state,
+                        "sr": np.array(16000, dtype=np.int64),
+                    },
+                )
+                if len(outputs) != 2:
+                    raise ValueError("Silero 探活输出项数无效。")
+                prob_arr = np.asarray(outputs[0], dtype=np.float64)
+                if prob_arr.size != 1:
+                    raise ValueError("Silero 探活概率形状无效。")
+                prob = float(prob_arr.item())
+                new_state = np.asarray(outputs[1])
+            except ValueError:
+                raise
+            except Exception as exc:
+                raise ValueError("Silero 探活推理失败。") from exc
+            if not math.isfinite(prob) or not 0.0 <= prob <= 1.0:
+                raise ValueError("Silero 探活输出无效语音概率。")
+            if new_state.shape != (2, 1, 128) or not np.isfinite(new_state).all():
+                raise ValueError("Silero 探活输出 state 形状/数值无效。")
+            state = new_state.astype(np.float32)
 
-    def _probabilities(self, wav: np.ndarray) -> list[float]:
+    def _probabilities(self, wav: np.ndarray, session: object | None = None) -> list[float]:
         """每步携带 64 个历史采样点及 512 个新点，末帧补零后再按原长度裁切。"""
-        assert self._session is not None
+        session = session if session is not None else self._session
+        assert session is not None
         state = np.zeros((2, 1, 128), dtype=np.float32)
         sr = np.array(16000, dtype=np.int64)
         padded = np.pad(wav, (64, -wav.size % 512))
         probabilities: list[float] = []
         for i in range(0, wav.size, 512):
             inputs = {"input": padded[None, i : i + 576], "state": state, "sr": sr}
-            out, state = self._session.run(None, inputs)
-            prob = float(out.item())
+            out, state = session.run(None, inputs)  # type: ignore[attr-defined]
+            prob = float(np.asarray(out, dtype=np.float64).item())
             if not 0 <= prob <= 1:
                 raise ValueError("Silero 输出无效语音概率。")
-            if np.asarray(state).shape != (2, 1, 128):
-                raise ValueError("Silero 输出 state 形状无效。")
+            if np.asarray(state).shape != (2, 1, 128) or not np.isfinite(state).all():
+                raise ValueError("Silero 输出 state 形状/数值无效。")
             probabilities.append(prob)
         return probabilities
 
@@ -302,17 +347,29 @@ class SileroOnnxVAD(VADAdapter):
         wav = validate_waveform_array(waveform, sample_rate=sample_rate, allow_empty=True)
         if len(wav) == 0:
             return []
-        if self._session is None:
+        with self._state_lock:
+            session = self._session
+            cooling = time.monotonic() < self._disabled_until
+        if session is None or cooling:
             return self._fallback.detect_speech(wav, sample_rate=sample_rate)
         try:
-            probs = self._probabilities(wav)
+            probs = self._probabilities(wav, session)
         except Exception as exc:
             if self._strict:
                 raise ModelLoadError("Silero VAD 推理失败。") from exc
+            with self._state_lock:
+                self._consecutive_failures += 1
+                if self._consecutive_failures >= 3:
+                    # 连续失败才冷却 60 秒后重试，瞬时故障不永久降级。
+                    self._disabled_until = time.monotonic() + 60.0
+                    self._consecutive_failures = 0
+                    self.mode = "offline_mock_fallback"
             logger.warning("Silero VAD 推理失败，本次整段回退离线 VAD。")
-            self._session = None
-            self.mode = "offline_mock_fallback"
             return self._fallback.detect_speech(wav, sample_rate=sample_rate)
+        with self._state_lock:
+            self._consecutive_failures = 0
+            if self._session is not None:
+                self.mode = "silero_onnx"
 
         # 进入语音与退出语音使用不同阈值，保留句中短暂停顿，避免截掉最后几个音节。
         intervals: list[SpeechInterval] = []

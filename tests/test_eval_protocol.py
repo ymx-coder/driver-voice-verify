@@ -73,7 +73,8 @@ def test_threshold_artifact_is_bound_to_encoder_and_calibration_split(tmp_path: 
 
 
 def test_recording_disjoint_probes_exclude_passenger_from_enrollment_trip() -> None:
-    vectors = np.array([[2, 0], [2, 0], [0, 2], [3, 0], [0, 3]])
+    vectors = np.zeros((5, 192))
+    vectors[:, :2] = [[2, 0], [2, 0], [0, 2], [3, 0], [0, 3]]
     scores, labels, counts = build_driver_verification_pairs(
         vectors,
         ["D", "D", "P", "D", "P"],
@@ -123,13 +124,17 @@ def test_calibration_is_frozen_before_first_test_embedding(tmp_path: Path) -> No
         encoder_id = "local_mock:unit"
         requires_waveform = False
 
-        def extract_batch(self, features: np.ndarray) -> np.ndarray:
-            is_test = features[0, 0, 0] == 1
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def extract_embedding(self, features: np.ndarray) -> np.ndarray:
+            is_test = features[0, 0] == 1
             assert artifact.exists() == is_test
-            vectors = np.zeros((3, 192))
-            vectors[0, 0] = vectors[1, 0] = 1
-            vectors[2, int(not is_test)] = 1
-            return vectors
+            index = self.calls % 3
+            self.calls += 1
+            vector = np.zeros(192)
+            vector[0 if index < 2 else int(not is_test)] = 1
+            return vector
 
     cal, test = calibrate_and_eval_speaker_verification(
         campp=Encoder(),

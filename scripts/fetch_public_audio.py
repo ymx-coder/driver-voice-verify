@@ -20,6 +20,7 @@ import sys
 import tempfile
 import time
 import urllib.request
+import uuid
 import wave
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import UTC, datetime
@@ -150,7 +151,17 @@ def _hf_get_json(path_url: str) -> Any:
     for attempt in range(5):
         try:
             with urllib.request.urlopen(req, timeout=25) as resp:
-                return json.loads(resp.read().decode("utf-8"))
+                chunks: list[bytes] = []
+                total = 0
+                while True:
+                    chunk = resp.read(65536)
+                    if not chunk:
+                        break
+                    total += len(chunk)
+                    if total > 16 * 1024 * 1024:
+                        raise ValueError("HF JSON 响应超过 16MB 上限。")
+                    chunks.append(chunk)
+                return json.loads(b"".join(chunks).decode("utf-8"))
         except Exception:
             if attempt == 4:
                 raise
@@ -182,7 +193,7 @@ def _load_cache_manifest(raw_root: Path) -> dict[str, Any]:
 def _save_cache_manifest(raw_root: Path, manifest: dict[str, Any]) -> None:
     raw_root.mkdir(parents=True, exist_ok=True)
     path = _cache_manifest_path(raw_root)
-    tmp = path.with_suffix(".json.part")
+    tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.part")
     tmp.write_text(json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True), encoding="utf-8")
     tmp.replace(path)
 
@@ -202,18 +213,26 @@ def _cache_entry_valid(
 def _download_file(url: str, dst: Path) -> Path:
     """无条件从给定 URL 下载并原子替换；是否复用缓存由调用方按身份+哈希判定。"""
     dst.parent.mkdir(parents=True, exist_ok=True)
-    tmp = dst.with_suffix(dst.suffix + ".part")
     req = urllib.request.Request(url, headers={"User-Agent": "DriverVoiceVerifyPublicFetcher/1.0"})
     for attempt in range(5):
+        tmp = dst.with_name(f".{dst.name}.{uuid.uuid4().hex}.part")
         try:
-            with urllib.request.urlopen(req, timeout=30) as resp:
-                data = resp.read()
-            if len(data) < 2000:
-                raise ValueError(f"Downloaded file too small: {len(data)}")
-            tmp.write_bytes(data)
+            total = 0
+            with urllib.request.urlopen(req, timeout=30) as resp, tmp.open("wb") as out:
+                while True:
+                    chunk = resp.read(65536)
+                    if not chunk:
+                        break
+                    total += len(chunk)
+                    if total > 64 * 1024 * 1024:
+                        raise ValueError("下载文件超过 64MB 上限。")
+                    out.write(chunk)
+            if total < 2000:
+                raise ValueError(f"Downloaded file too small: {total}")
             tmp.replace(dst)
             return dst
         except Exception:
+            tmp.unlink(missing_ok=True)
             if attempt == 4:
                 raise
             time.sleep(1.2 * (attempt + 1))
@@ -222,17 +241,26 @@ def _download_file(url: str, dst: Path) -> Path:
 
 def _decode_to_16k_float32(path: Path) -> np.ndarray:
     """使用 PyAV 进程内 FFmpeg C 库将任意 WAV/MP3 解码为 16 kHz 单声道 float32。"""
+    if path.stat().st_size > 64 * 1024 * 1024:
+        raise ValueError(f"音频文件超过 64MB 上限: {path.name}")
     chunks: list[np.ndarray] = []
+    total_samples = 0
     with av.open(str(path)) as container:
         stream = next(s for s in container.streams if s.type == "audio")
         resampler = av.AudioResampler(format="flt", layout="mono", rate=SAMPLE_RATE)
         for frame in container.decode(stream):
             for out_frame in resampler.resample(frame):
-                arr = out_frame.to_ndarray()
-                chunks.append(arr.reshape(-1).astype(np.float32))
+                arr = out_frame.to_ndarray().reshape(-1).astype(np.float32)
+                total_samples += len(arr)
+                if total_samples > 60 * SAMPLE_RATE:
+                    raise ValueError(f"音频时长超过 60 秒上限: {path.name}")
+                chunks.append(arr)
         for out_frame in resampler.resample(None):
-            arr = out_frame.to_ndarray()
-            chunks.append(arr.reshape(-1).astype(np.float32))
+            arr = out_frame.to_ndarray().reshape(-1).astype(np.float32)
+            total_samples += len(arr)
+            if total_samples > 60 * SAMPLE_RATE:
+                raise ValueError(f"音频时长超过 60 秒上限: {path.name}")
+            chunks.append(arr)
     if not chunks:
         return np.zeros(TARGET_SAMPLES, dtype=np.float32)
     pcm = np.concatenate(chunks, axis=0)
@@ -377,18 +405,15 @@ def fetch_aishell1_speakers(raw_root: Path) -> dict[str, list[dict[str, Any]]]:
     同时与 cache_manifest.json 一致，仅大小合格不再复用。
     """
     cache_index = raw_root / "aishell1_index.json"
+    cached_revision = None
     if cache_index.is_file():
-        selected, revision = _load_aishell_index(raw_root)
-        if revision is None:
-            revision = _resolve_aishell_revision()
-            raw_root.mkdir(parents=True, exist_ok=True)
-            cache_index.write_text(
-                json.dumps(
-                    {"revision": revision, "splits": selected}, ensure_ascii=False, indent=2
-                ),
-                encoding="utf-8",
-            )
+        _cached_selected, cached_revision = _load_aishell_index(raw_root)
+    if cached_revision is not None:
+        selected, revision = _cached_selected, cached_revision
     else:
+        # 旧索引无 revision：不得把当前 revision 绑到旧 selected，重新列目录生成。
+        if cache_index.is_file():
+            print("[AISHELL-1] 旧索引无 revision，丢弃并按当前 revision 重新生成。", flush=True)
         revision = _resolve_aishell_revision()
         print(f"[AISHELL-1] 正在读取公开说话人目录列表（revision={revision}）...", flush=True)
         train_spks = _hf_get_json(
@@ -583,13 +608,15 @@ async def _synth_edge_tts_one(text: str, voice: str, rate: str, dst: Path, sem: 
     async with sem:
         for attempt in range(8):
             try:
-                tmp = dst.with_suffix(".mp3.part")
+                tmp = dst.with_name(f".{dst.name}.{uuid.uuid4().hex}.part")
                 import edge_tts
 
                 comm = edge_tts.Communicate(text=text, voice=voice, rate=rate)
                 await asyncio.wait_for(comm.save(str(tmp)), timeout=25.0)
                 if tmp.stat().st_size < 1500:
                     raise ValueError("TTS clip too small")
+                if tmp.stat().st_size > 64 * 1024 * 1024:
+                    raise ValueError("TTS clip 超过 64MB 上限")
                 tmp.replace(dst)
                 await asyncio.sleep(0.15)
                 return dst
@@ -822,6 +849,30 @@ def render_cached_dataset(
         for split, voices in nav_clips_map.items()
     }
     cache_manifest = _load_cache_manifest(raw_root)
+    cache_missing_entries = 0
+    if cache_manifest:
+        for split_rows in aishell_index.values():
+            for spk in split_rows:
+                for rel_path in spk["wav_paths"]:
+                    key = f"aishell1/{Path(rel_path).parent.name}/{Path(rel_path).name}"
+                    path = raw_root / "aishell1" / Path(rel_path).parent.name / Path(rel_path).name
+                    identity = {
+                        "kind": "aishell1",
+                        "repo": AISHELL_REPO,
+                        "revision": aishell_revision,
+                        "rel_path": rel_path,
+                    }
+                    if key not in cache_manifest:
+                        cache_missing_entries += 1
+                    elif not _cache_entry_valid(cache_manifest, key, path, identity):
+                        raise ValueError(f"AISHELL 缓存身份/哈希不符 {key}，请重新 fetch。")
+        for split, voices in nav_clips_map.items():
+            for voice, paths in voices.items():
+                for j in range(len(paths)):
+                    key = f"nav_tts/{split}/{voice}/nav_{j:03d}.mp3"
+                    if key not in cache_manifest:
+                        cache_missing_entries += 1
+    cache_identity_verified = bool(cache_manifest) and cache_missing_entries == 0
 
     # 解码缓存（加速重复访问的导航底音）
     decoded_nav_cache: dict[Path, np.ndarray] = {}
@@ -1137,7 +1188,8 @@ def render_cached_dataset(
                 "过滤率片段分母为复制片段数，独立底音数见 navigation_independent_sources_by_split。"
             ),
             "replay_warning": replay_warning,
-            "cache_identity_verified": bool(cache_manifest),
+            "cache_identity_verified": cache_identity_verified,
+            "cache_missing_entries": cache_missing_entries,
             "cache_identity_note": (
                 "cache_manifest.json 存在时缓存按身份+哈希核验；"
                 "缺失时为旧缓存，底音身份（文本/音色/语速）未经核验。"

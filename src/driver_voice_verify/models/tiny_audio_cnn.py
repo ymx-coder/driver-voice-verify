@@ -15,18 +15,96 @@ from typing import Self
 import torch
 import torch.nn as nn
 
+
 # 每实例一把可重入锁（弱引用登记，不进 state_dict/pickle/deepcopy 路径）：
 # mode 切换（train/eval）与前向互斥，并发 predict 不会一线程恢复 train()
 # 另一线程正在前向。RLock 允许 predict 内部嵌套 eval()/forward()。
-_LOCKS: weakref.WeakKeyDictionary[nn.Module, threading.RLock] = weakref.WeakKeyDictionary()
+class ReentrantRWLock:
+    """可重入读写锁：eval 前向共享并行，train/mode 切换独占。"""
+
+    def __init__(self) -> None:
+        self._cond = threading.Condition()
+        self._readers: dict[int, int] = {}
+        self._writer: int | None = None
+        self._writer_count = 0
+        self._waiting_writers = 0
+
+    def acquire_read(self) -> None:
+        me = threading.get_ident()
+        with self._cond:
+            while (
+                self._writer is not None and self._writer != me
+            ) or (self._waiting_writers > 0 and me not in self._readers and self._writer != me):
+                self._cond.wait()
+            self._readers[me] = self._readers.get(me, 0) + 1
+
+    def release_read(self) -> None:
+        me = threading.get_ident()
+        with self._cond:
+            count = self._readers.get(me, 0) - 1
+            if count <= 0:
+                self._readers.pop(me, None)
+                self._cond.notify_all()
+            else:
+                self._readers[me] = count
+
+    def acquire_write(self) -> None:
+        me = threading.get_ident()
+        with self._cond:
+            if self._writer == me:
+                self._writer_count += 1
+                return
+            self._waiting_writers += 1
+            try:
+                while self._writer is not None or any(
+                    tid != me for tid in self._readers
+                ):
+                    self._cond.wait()
+            finally:
+                self._waiting_writers -= 1
+            self._writer = me
+            self._writer_count = 1
+
+    def release_write(self) -> None:
+        with self._cond:
+            self._writer_count -= 1
+            if self._writer_count <= 0:
+                self._writer = None
+                self._cond.notify_all()
+
+    def read(self) -> _RWContext:
+        return _RWContext(self, write=False)
+
+    def write(self) -> _RWContext:
+        return _RWContext(self, write=True)
+
+
+class _RWContext:
+    def __init__(self, lock: ReentrantRWLock, *, write: bool) -> None:
+        self._lock = lock
+        self._write = write
+
+    def __enter__(self) -> None:
+        if self._write:
+            self._lock.acquire_write()
+        else:
+            self._lock.acquire_read()
+
+    def __exit__(self, *exc: object) -> None:
+        if self._write:
+            self._lock.release_write()
+        else:
+            self._lock.release_read()
+
+_LOCKS: weakref.WeakKeyDictionary[nn.Module, ReentrantRWLock] = weakref.WeakKeyDictionary()
 _LOCKS_GUARD = threading.Lock()
 
 
-def _model_lock(model: nn.Module) -> threading.RLock:
+def _model_lock(model: nn.Module) -> ReentrantRWLock:
     with _LOCKS_GUARD:
         lock = _LOCKS.get(model)
         if lock is None:
-            lock = threading.RLock()
+            lock = ReentrantRWLock()
             _LOCKS[model] = lock
         return lock
 
@@ -119,14 +197,24 @@ class TinyAudioCNN(nn.Module):
         )
         self.pool = nn.AdaptiveAvgPool2d((1, 1))
         self.dropout = nn.Dropout(p=dropout)
+        self.num_classes = num_classes
         self.classifier = nn.Linear(c4, num_classes)
 
     def train(self, mode: bool = True) -> Self:
-        with _model_lock(self):
+        with _model_lock(self).write():
             return super().train(mode)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        with _model_lock(self):
+        lock = _model_lock(self)
+        if self.training:
+            with lock.write():
+                return self._forward_locked(x)
+        with lock.read():
+            if self.training:  # 等待期间被切到 train，升级独占重跑
+                pass
+            else:
+                return self._forward_locked(x)
+        with lock.write():
             return self._forward_locked(x)
 
     def _forward_locked(self, x: torch.Tensor) -> torch.Tensor:
@@ -145,7 +233,11 @@ class TinyAudioCNN(nn.Module):
 
         全程持锁：mode 切换与前向对并发线程原子可见。
         """
-        with _model_lock(self):
+        if getattr(self, "num_classes", 2) != 2:
+            raise ValueError("predict_natural_speech_prob 仅适用于二分类模型。")
+        lock = _model_lock(self)
+        ctx = lock.write() if any(m.training for m in self.modules()) else lock.read()
+        with ctx:
             modes = [(module, module.training) for module in self.modules()]
             try:
                 if any(training for _, training in modes):
@@ -177,9 +269,13 @@ def save_fp32_checkpoint(model: TinyAudioCNN, path: Path) -> float:
     留下损坏的半成品 checkpoint。整型/布尔 buffer（如 BN 的
     num_batches_tracked）保留原 dtype，只把浮点张量转 FP32。
     """
+    if path.is_symlink():
+        raise ValueError("checkpoint 目标路径不得为符号链接。")
     path.parent.mkdir(parents=True, exist_ok=True)
     fp32_state: dict[str, torch.Tensor] = {}
-    for key, value in model.state_dict().items():
+    with _model_lock(model).write():
+        snapshot = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
+    for key, value in snapshot.items():
         tensor = value.detach().cpu()
         if tensor.is_floating_point():
             if not torch.isfinite(tensor).all():
@@ -197,6 +293,14 @@ def save_fp32_checkpoint(model: TinyAudioCNN, path: Path) -> float:
             os.fsync(tmp.fileno())
         os.replace(tmp_path, path)
         tmp_path = None
+        try:
+            dir_fd = os.open(path.parent, os.O_RDONLY)
+            try:
+                os.fsync(dir_fd)
+            finally:
+                os.close(dir_fd)
+        except OSError:
+            pass
     finally:
         if tmp_path is not None:
             tmp_path.unlink(missing_ok=True)

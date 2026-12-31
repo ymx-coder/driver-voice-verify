@@ -29,6 +29,19 @@ class AudioDecodeError(VoiceVerifyError):
     error_code = "AUDIO_DECODE_ERROR"
 
 
+class TemplateDataError(AudioValidationError):
+    """模板数据损坏/解密失败，与编码器坐标系不匹配严格区分。"""
+
+    status_code = 422
+    error_code = "TEMPLATE_DATA_ERROR"
+
+
+class EncoderMismatchError(AudioValidationError):
+    """模板与当前主编码器坐标系不匹配。"""
+
+    error_code = "ENCODER_MISMATCH"
+
+
 class DriverNotEnrolledError(VoiceVerifyError):
     """目标司机尚未注册声纹模板。"""
 

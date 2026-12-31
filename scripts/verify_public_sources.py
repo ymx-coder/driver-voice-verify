@@ -178,7 +178,7 @@ def main() -> None:
     args.output_dir.mkdir(exist_ok=True, parents=True)
     if any(args.output_dir.iterdir()):
         parser.error("请指定空输出目录，已有报告将原样保留。")
-    with TemporaryDirectory(dir=args.output_dir) as tmp:
+    with TemporaryDirectory(dir=args.output_dir.parent, prefix=".verify_replay_") as tmp:
         replay = Path(tmp)
         # 按已交付清单恢复底音池长重放，否则池长退回默认 8 条无法复现。
         pool_sizes = infer_nav_pool_sizes_from_segments(args.data_dir / "segments.jsonl")

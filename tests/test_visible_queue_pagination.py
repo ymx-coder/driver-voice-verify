@@ -42,7 +42,7 @@ def test_trip_pages_are_complete_when_damaged_row_is_quarantined(tmp_path, bad_i
         row = db.execute(
             "SELECT state FROM trip_reviews WHERE trip_id=?", (f"Q-{bad_index}",)
         ).fetchone()
-    assert row == ("quarantined",)
+    assert row == ("pending",)  # pending 只读，隔离在启动回填时完成
 
 
 @pytest.mark.parametrize("bad_index", [0, 2, 4])

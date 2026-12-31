@@ -12,6 +12,7 @@ import logging
 import math
 import subprocess
 import tempfile
+import threading
 from pathlib import Path
 from typing import Literal
 
@@ -74,6 +75,8 @@ def _validate_decode_params(
 def validate_audio_path(path: Path, *, max_file_mb: float = 20.0) -> Path:
     """校验音频文件路径合法性、白名单扩展名与体积上限。"""
     _validate_positive_finite("max_file_mb", max_file_mb)
+    if not isinstance(path, (str, Path)) or not str(path).strip():
+        raise AudioValidationError("音频文件路径无效。")
     resolved = Path(path).resolve()
     if not resolved.exists() or not resolved.is_file():
         raise AudioValidationError(f"音频文件不存在: {path}")
@@ -186,6 +189,7 @@ def _decode_with_pyav_source(
     resampler = _new_resampler()
     prev_end_sec: float | None = None
     seen_frame = False
+    jitter_drift_sec = 0.0
     try:
         with av.open(source, mode="r") as container:
             audio_streams = [s for s in container.streams if s.type == "audio"]
@@ -210,10 +214,32 @@ def _decode_with_pyav_source(
                         if offset_samples > _PTS_JITTER_SEC * sample_rate:
                             _append_silence(offset_samples)
                         elif offset_samples < -_PTS_JITTER_SEC * sample_rate:
+                            if offset_samples < -sample_rate:
+                                raise AudioDecodeError("音频首帧 PTS 负偏移异常过大。")
                             head_trim_samples = -offset_samples
                     elif prev_end_sec is not None:
                         gap_sec = frame_start_sec - prev_end_sec
-                        if gap_sec > _PTS_JITTER_SEC:
+                        if abs(gap_sec) <= _PTS_JITTER_SEC:
+                            # 单帧抖动可忽略，但累计漂移须纠正，避免时间轴系统性错位。
+                            jitter_drift_sec += gap_sec
+                            if jitter_drift_sec > _PTS_JITTER_SEC:
+                                for resampled in resampler.resample(None):
+                                    _append(
+                                        resampled.to_ndarray().reshape(-1).astype(np.int16)
+                                    )
+                                _append_silence(round(jitter_drift_sec * sample_rate))
+                                resampler = _new_resampler()
+                                jitter_drift_sec = 0.0
+                            elif jitter_drift_sec < -_PTS_JITTER_SEC:
+                                for resampled in resampler.resample(None):
+                                    _append(
+                                        resampled.to_ndarray().reshape(-1).astype(np.int16)
+                                    )
+                                _trim_tail(round(-jitter_drift_sec * sample_rate))
+                                resampler = _new_resampler()
+                                jitter_drift_sec = 0.0
+                        elif gap_sec > _PTS_JITTER_SEC:
+                            jitter_drift_sec = 0.0
                             # 先冲刷重采样器缓冲，再插入等长静音，随后重建重采样器，
                             # 保证间隙两侧音频不被重采样滤波器跨界混合。
                             for resampled in resampler.resample(None):
@@ -225,6 +251,9 @@ def _decode_with_pyav_source(
                                 gap_sec,
                             )
                         elif gap_sec < -_PTS_JITTER_SEC:
+                            jitter_drift_sec = 0.0
+                            if -gap_sec > collected / sample_rate + 2.0:
+                                raise AudioDecodeError("音频 PTS 回退异常过大。")
                             for resampled in resampler.resample(None):
                                 _append(resampled.to_ndarray().reshape(-1).astype(np.int16))
                             _trim_tail(round(-gap_sec * sample_rate))
@@ -236,8 +265,13 @@ def _decode_with_pyav_source(
                     if frame_duration_sec is not None:
                         prev_end_sec = frame_start_sec + frame_duration_sec
                 seen_frame = True
+                _collected_before = collected
                 for resampled in resampler.resample(frame):
                     _append(resampled.to_ndarray().reshape(-1).astype(np.int16))
+                if frame_start_sec is not None and frame_duration_sec is None:
+                    prev_end_sec = frame_start_sec + max(
+                        collected - _collected_before, 0
+                    ) / sample_rate
             for resampled in resampler.resample(None):
                 _append(resampled.to_ndarray().reshape(-1).astype(np.int16))
     except AudioValidationError:
@@ -245,7 +279,7 @@ def _decode_with_pyav_source(
     except AudioDecodeError:
         raise
     except Exception as exc:
-        raise AudioDecodeError(f"PyAV (FFmpeg C 库) 解码失败: {exc}") from exc
+        raise AudioDecodeError("PyAV (FFmpeg C 库) 解码失败。") from exc
 
     if collected == 0 or not chunks:
         raise AudioDecodeError("FFmpeg 解码输出为空音频。")
@@ -260,13 +294,60 @@ def _decode_with_pyav_source(
     return np.clip(samples_i16.astype(np.float32) / 32768.0, -1.0, 1.0)
 
 
-def _warn_if_multi_track_cli(safe_path: Path) -> None:
-    """CLI 路径固定 -map 0:a:0；多音轨时至少留痕，避免静默验错轨。"""
+def _run_capped(
+    cmd: list[str], *, timeout_seconds: float, stdout_cap: int, stderr_cap: int = 65536
+) -> tuple[int, bytes, bytes]:
+    """子进程 stdout/stderr 双限额流式读取，超限即杀进程，不全量捕获。"""
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    out_parts: list[bytes] = []
+    err_parts: list[bytes] = []
+    overflow: list[str] = []
+
+    def _drain(stream: object, parts: list[bytes], cap: int, label: str) -> None:
+        total = 0
+        while True:
+            chunk = stream.read(65536)  # type: ignore[attr-defined]
+            if not chunk:
+                return
+            total += len(chunk)
+            if total > cap:
+                overflow.append(label)
+                proc.kill()
+                return
+            parts.append(chunk)
+
+    threads = [
+        threading.Thread(target=_drain, args=(proc.stdout, out_parts, stdout_cap, "stdout")),
+        threading.Thread(target=_drain, args=(proc.stderr, err_parts, stderr_cap, "stderr")),
+    ]
+    for th in threads:
+        th.start()
     try:
-        with av.open(str(safe_path), mode="r") as container:
-            count = sum(1 for s in container.streams if s.type == "audio")
+        returncode = proc.wait(timeout=timeout_seconds)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
+        for th in threads:
+            th.join(timeout=2)
+        raise
+    for th in threads:
+        th.join(timeout=2)
+    if overflow:
+        raise AudioDecodeError(f"FFmpeg {overflow[0]} 输出超过安全上限，已中止解码。")
+    return returncode, b"".join(out_parts), b"".join(err_parts)
+
+
+def _warn_if_multi_track_cli(safe_path: Path, ffmpeg_bin: str, timeout_seconds: float) -> None:
+    """CLI 路径固定 -map 0:a:0；探轨也走子进程并限时，不在进程内 av.open。"""
+    try:
+        _, _, stderr = _run_capped(
+            [ffmpeg_bin, "-nostdin", "-i", str(safe_path)],
+            timeout_seconds=min(2.0, timeout_seconds),
+            stdout_cap=65536,
+        )
     except Exception:
         return
+    count = stderr.decode("utf-8", errors="ignore").count(" Audio: ")
     if count > 1:
         logger.warning(
             "媒体文件包含 %d 条音轨，ffmpeg CLI 路径仅解码第一条音轨（-map 0:a:0），"
@@ -290,7 +371,7 @@ def _decode_with_ffmpeg_cli(
         timeout_seconds=timeout_seconds,
         ffmpeg_bin=ffmpeg_bin,
     )
-    _warn_if_multi_track_cli(safe_path)
+    _warn_if_multi_track_cli(safe_path, ffmpeg_bin, timeout_seconds)
     cmd = [
         ffmpeg_bin,
         "-nostdin",
@@ -310,25 +391,23 @@ def _decode_with_ffmpeg_cli(
         "s16le",
         "pipe:1",
     ]
+    stdout_cap = int((max_duration_seconds + 2.0) * sample_rate) * 2
     try:
-        proc = subprocess.run(
-            cmd,
-            capture_output=True,
-            timeout=timeout_seconds,
-            check=False,
+        returncode, stdout_data, _stderr_data = _run_capped(
+            cmd, timeout_seconds=timeout_seconds, stdout_cap=stdout_cap
         )
     except FileNotFoundError as exc:
         raise AudioDecodeError(f"未找到 FFmpeg 可执行文件: {ffmpeg_bin}") from exc
     except subprocess.TimeoutExpired as exc:
         raise AudioDecodeError(f"FFmpeg 解码超时（>{timeout_seconds}s）: {safe_path.name}") from exc
     except OSError as exc:
-        raise AudioDecodeError(f"启动 FFmpeg 子进程失败: {exc}") from exc
+        raise AudioDecodeError("启动 FFmpeg 子进程失败。") from exc
 
-    if proc.returncode != 0:
-        stderr_preview = proc.stderr.decode("utf-8", errors="ignore").strip()[:240]
-        raise AudioDecodeError(f"FFmpeg 解码失败 (code={proc.returncode}): {stderr_preview}")
+    if returncode != 0:
+        # stderr 可能含本地路径/媒体元数据注入，不透传到异常消息。
+        raise AudioDecodeError(f"FFmpeg 解码失败 (code={returncode})。")
 
-    raw_pcm = proc.stdout
+    raw_pcm = stdout_data
     if len(raw_pcm) < 2:
         raise AudioDecodeError("FFmpeg 解码输出为空音频。")
 
@@ -447,6 +526,12 @@ def decode_audio_bytes(
         backend=backend,
         ffmpeg_bin=ffmpeg_bin,
     )
+    if isinstance(raw_bytes, (bytearray, memoryview)):
+        raw_bytes = bytes(raw_bytes)
+    if not isinstance(raw_bytes, bytes):
+        raise AudioValidationError("上传音频内容必须为 bytes。")
+    if not isinstance(filename, str) or not filename.strip():
+        raise AudioValidationError("上传音频文件名无效。")
     if not raw_bytes:
         raise AudioValidationError("上传音频内容为空。")
     size_mb = len(raw_bytes) / (1024 * 1024)

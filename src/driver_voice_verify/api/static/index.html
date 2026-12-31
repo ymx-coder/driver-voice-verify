@@ -127,6 +127,28 @@ let queueHasMore = false;
 let queueLoadSeq = 0;
 let queueLoadController = null;
 
+async function fetchWithTimeout(url, options = {}, timeoutMs = 15000) {
+  if (typeof AbortController !== "function") return fetch(url, options);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const external = options.signal;
+  const onAbort = () => controller.abort();
+  if (external) {
+    if (external.aborted) controller.abort();
+    else if (typeof external.addEventListener === "function") {
+      external.addEventListener("abort", onAbort, {once: true});
+    }
+  }
+  try {
+    return await fetch(url, {...options, signal: controller.signal});
+  } finally {
+    clearTimeout(timer);
+    if (external && typeof external.removeEventListener === "function") {
+      external.removeEventListener("abort", onAbort);
+    }
+  }
+}
+
 function escapeHtml(text) {
   return String(text ?? "")
     .replace(/&/g, "&amp;")
@@ -163,7 +185,7 @@ function updatePagerUI(itemCount) {
 }
 
 if (typeof fetch === "function") {
-  fetch("/readyz").then(r => r.json()).then(d => {
+  fetchWithTimeout("/readyz").then(r => r.json()).then(d => {
     const th = d.thresholds ? `[${d.thresholds.reject}, ${d.thresholds.accept})` : "-";
     const el = document.getElementById("readyMeta");
     if (el) {
@@ -189,7 +211,7 @@ function headers(extra = {}) {
   return tok ? {"Authorization": "Bearer " + tok, ...extra} : {...extra};
 }
 
-async function loadQueue(offset = queueOffset) {
+async function loadQueue(offset = queueOffset, preserveSelection = false) {
   const seq = ++queueLoadSeq;
   if (queueLoadController) queueLoadController.abort();
   queueLoadController = typeof AbortController === "function" ? new AbortController() : null;
@@ -199,7 +221,7 @@ async function loadQueue(offset = queueOffset) {
   try {
     const options = {headers: headers()};
     if (queueLoadController) options.signal = queueLoadController.signal;
-    res = await fetch(
+    res = await fetchWithTimeout(
       `/api/v1/trip-reviews?limit=${encodeURIComponent(queueLimit)}&offset=${encodeURIComponent(targetOffset)}`,
       options
     );
@@ -214,12 +236,20 @@ async function loadQueue(offset = queueOffset) {
     return;
   }
   if (seq !== queueLoadSeq) return;
+  if (res.ok && !Array.isArray(data)) {
+    document.getElementById("queueStatus").textContent = "队列响应格式异常，请重试。";
+    list.textContent = "队列响应格式异常，旧数据已失效，请重试。";
+    queueTotal = 0; queueHasMore = false;
+    updatePagerUI(0);
+    if (!preserveSelection) clearCaseSelection("队列响应格式异常，请重新加载后选择行程。");
+    return;
+  }
   if (!res.ok) {
     document.getElementById("queueStatus").textContent = `HTTP ${res.status}: ${data.detail || data.message || "鉴权失败"}`;
     list.textContent = "无权查看队列，请检查复核员凭据。";
     queueTotal = 0; queueHasMore = false;
     updatePagerUI(0);
-    clearCaseSelection("鉴权失败，旧案卷已清空。");
+    if (!preserveSelection) clearCaseSelection("鉴权失败，旧案卷已清空。");
     return;
   }
   const totalHeader = res.headers && typeof res.headers.get === "function" ? res.headers.get("X-Total-Count") : null;
@@ -237,7 +267,7 @@ async function loadQueue(offset = queueOffset) {
   updatePagerUI(data.length);
   if (!data.length) {
     list.textContent = "当前没有待复核行程。";
-    clearCaseSelection("当前没有待复核行程。");
+    if (!preserveSelection) clearCaseSelection("当前没有待复核行程。");
     return;
   }
   list.innerHTML = data.map(item => {
@@ -306,9 +336,15 @@ async function loadCase(tripId) {
   try {
     const options = {headers: headers()};
     if (activeLoadController) options.signal = activeLoadController.signal;
-    const res = await fetch(`/api/v1/trip-reviews/${encodeURIComponent(tripId)}`, options);
+    const res = await fetchWithTimeout(`/api/v1/trip-reviews/${encodeURIComponent(tripId)}`, options);
     const data = await res.json();
     if (seq !== activeLoadSeq) {
+      return;
+    }
+    if (!data || typeof data !== "object" || Array.isArray(data)) {
+      currentCase = null;
+      setActionButtonsDisabled(true);
+      document.getElementById("caseDetail").textContent = "案卷响应格式异常，请重试。";
       return;
     }
     if (!res.ok) {
@@ -348,12 +384,19 @@ async function submitAction(action, evidenceType) {
 
   setActionButtonsDisabled(true);
   try {
-    const res = await fetch(`/api/v1/trip-reviews/${encodeURIComponent(targetTripId)}/actions`, {
+    const res = await fetchWithTimeout(`/api/v1/trip-reviews/${encodeURIComponent(targetTripId)}/actions`, {
       method: "POST",
       headers: headers({"Content-Type": "application/json"}),
       body: JSON.stringify(payload)
     });
     const data = await res.json();
+    if (!data || typeof data !== "object" || Array.isArray(data)) {
+      document.getElementById("actionNotice").textContent = "提交响应格式异常，请刷新案卷确认状态。";
+      if (currentCase && currentCase.trip_id === targetTripId) {
+        setActionButtonsDisabled(!isActionableCase(currentCase));
+      }
+      return;
+    }
     const stillSelected = activeTripId === targetTripId;
     if (!res.ok) {
       const msg = `[HTTP ${res.status}] ${data.message || data.detail || JSON.stringify(data)}`;
@@ -370,6 +413,8 @@ async function submitAction(action, evidenceType) {
       }
       return;
     }
+    document.getElementById("evidenceRef").value = "";
+    document.getElementById("referralRef").value = "";
     if (stillSelected) {
       renderCase(data);
       document.getElementById("actionNotice").textContent = `行程 ${targetTripId} 已更新为 ${data.state} (v${data.version})`;
@@ -378,7 +423,7 @@ async function submitAction(action, evidenceType) {
       document.getElementById("actionNotice").textContent = `后台行程 ${targetTripId} 已更新为 ${data.state}，已刷新队列`;
     }
     try {
-      await loadQueue(queueOffset);
+      await loadQueue(queueOffset, true);
     } catch (queueErr) {
       document.getElementById("actionNotice").textContent =
         `行程 ${targetTripId} 已提交成功，但队列刷新失败，请手动重新加载队列。`;

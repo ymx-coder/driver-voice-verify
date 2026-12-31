@@ -137,8 +137,27 @@ def extract_embeddings(
     *,
     audio_root: Path | None = None,
 ) -> np.ndarray:
-    """预训练 CAM++ 按模型前端处理 PCM，本地演示编码器复用缓存的 64 维频谱。"""
-    initial_mode = campp.mode
+    """逐段提取并逐段核对 mode+encoder_id，中途降级/换坐标立即报错。"""
+    if isinstance(indices, (str, bytes)) or any(
+        isinstance(i, bool) or not isinstance(i, (int, np.integer)) for i in indices
+    ):
+        raise ValueError("indices 必须为整数列表。")
+    indices = [int(i) for i in indices]
+    if len(set(indices)) != len(indices):
+        raise ValueError("indices 不得重复。")
+    if any(i < 0 or i >= len(segments) for i in indices):
+        raise ValueError("indices 越界。")
+    if not indices:
+        return np.empty((0, 192), dtype=np.float32)
+    initial = (getattr(campp, "mode", None), getattr(campp, "encoder_id", None))
+
+    def _checked(vec: np.ndarray, mode: str, encoder_id: str) -> np.ndarray:
+        if (mode, encoder_id) != initial:
+            raise RuntimeError(
+                f"提取时编码器发生切换 {initial} -> {(mode, encoder_id)}，终止跨模型比对。"
+            )
+        return vec
+
     if campp.requires_waveform:
         selected = [segments[i] for i in indices]
         if any(isinstance(s, FileSegment) for s in selected):
@@ -148,13 +167,38 @@ def extract_embeddings(
         else:
             profiles = load_profiles(data_dir)
             waves = (restore_waveform(s, profiles) for s in selected)
-        vectors = np.stack([campp.extract_waveform(pcm, sample_rate=16000) for pcm in waves])
+        def _wave_meta(pcm: np.ndarray) -> tuple[np.ndarray, object, object]:
+            meta = getattr(campp, "extract_waveform_with_meta", None)
+            if meta is not None:
+                return meta(pcm, sample_rate=16000)
+            return (
+                campp.extract_waveform(pcm, sample_rate=16000),
+                getattr(campp, "mode", None),
+                getattr(campp, "encoder_id", None),
+            )
+
+        vectors = np.stack([_checked(*_wave_meta(pcm)) for pcm in waves])
     else:
-        vectors = campp.extract_batch(features[indices].astype(np.float32))
+        def _emb_meta(i: int) -> tuple[np.ndarray, object, object]:
+            mel = np.asarray(features[i], dtype=np.float32)
+            meta = getattr(campp, "extract_embedding_with_meta", None)
+            if meta is not None:
+                return meta(mel)
+            if not hasattr(campp, "extract_embedding"):
+                return (
+                    campp.extract_batch(mel[None])[0],
+                    getattr(campp, "mode", None),
+                    getattr(campp, "encoder_id", None),
+                )
+            return (
+                campp.extract_embedding(mel),
+                getattr(campp, "mode", None),
+                getattr(campp, "encoder_id", None),
+            )
+
+        vectors = np.stack([_checked(*_emb_meta(i)) for i in indices])
     if vectors.shape != (len(indices), 192) or not np.isfinite(vectors).all():
         raise ValueError("声纹编码器必须为每个片段返回 192 维有限向量。")
-    if initial_mode != campp.mode:
-        raise RuntimeError("提取时编码器发生切换，终止跨模型的声纹比对。")
     return vectors
 
 

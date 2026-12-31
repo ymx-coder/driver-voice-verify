@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import posixpath
+import unicodedata
 from collections import defaultdict
 from pathlib import Path
 
@@ -22,7 +23,8 @@ EXPECTED_FRAMES = 149
 def _normalized_path_key(path: str) -> str:
     """归一化路径别名：反斜杠、./、重复斜杠与 a/../a 等写法视为同一文件。"""
     normalized = posixpath.normpath(path.replace("\\", "/"))
-    return normalized.lstrip("./") if normalized.startswith("./") else normalized
+    normalized = normalized.lstrip("./") if normalized.startswith("./") else normalized
+    return unicodedata.normalize("NFC", normalized).casefold()
 
 
 def _verify_no_overlapping_spans(segments: list[FileSegment]) -> None:
@@ -42,7 +44,7 @@ def _verify_no_overlapping_spans(segments: list[FileSegment]) -> None:
             raise ValueError(f"片段 {seg.segment_id} 切片区间无效 [{start}, {end}]。")
         keys = {f"path:{_normalized_path_key(seg.path)}"}
         if seg.sha256:
-            keys.add(f"sha256:{seg.sha256}")
+            keys.add(f"sha256:{seg.sha256.lower()}")
         for key in keys:
             exact = (key, start, end)
             if exact in seen_exact:
@@ -77,9 +79,9 @@ def _verify_no_cross_split_duplicate_feature_rows(
     """features.npy 中逐字节相同的特征行不得出现在不同 split（复制行泄漏）。"""
     owner: dict[str, str] = {}
     for idx, seg in enumerate(segments):
-        digest = hashlib.sha256(
-            np.ascontiguousarray(features[idx]).tobytes()
-        ).hexdigest()
+        row = np.ascontiguousarray(features[idx], dtype=np.float32)
+        row = np.where(row == 0, np.float32(0.0), row)  # -0.0 与 0.0 同行
+        digest = hashlib.sha256(row.tobytes()).hexdigest()
         prev = owner.setdefault(digest, seg.split)
         if prev != seg.split:
             raise ValueError(

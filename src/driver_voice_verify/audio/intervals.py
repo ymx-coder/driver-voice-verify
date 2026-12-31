@@ -88,8 +88,12 @@ def _split(start: int, end: int, minimum: int, maximum: int) -> Iterator[tuple[i
         return
     parts = math.ceil(size / maximum)
     if size // parts < minimum:
-        # 最短时长接近窗口上限时等分会跌破下限，只保留足够长的完整窗口。
-        parts = max(1, size // maximum)
-        size = parts * maximum
+        # 等分跌破下限：尾段用贴齐末尾的完整窗口覆盖（可少量重叠），不丢尾部证据。
+        full = size // maximum
+        for index in range(full):
+            yield start + index * maximum, start + (index + 1) * maximum
+        if size % maximum:
+            yield end - maximum, end
+        return
     for index in range(parts):
         yield start + size * index // parts, start + size * (index + 1) // parts

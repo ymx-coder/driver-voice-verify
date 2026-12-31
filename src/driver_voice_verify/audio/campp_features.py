@@ -20,9 +20,17 @@ def extract_campp_fbank(
     except ImportError as exc:
         raise ModelLoadError("CAM++ ONNX 需要安装 kaldi-native-fbank。") from exc
 
-    wav = np.asarray(waveform, dtype=np.float32).reshape(-1)
-    if sample_rate != 16000 or len(wav) < 400 or not np.isfinite(wav).all():
+    raw = np.asarray(waveform)
+    if raw.ndim != 1 or raw.dtype.kind not in "fiu":
+        raise AudioValidationError(
+            f"CAM++ 要求一维实数单声道 PCM，收到 shape={raw.shape} dtype={raw.dtype}。"
+        )
+    wav64 = raw.astype(np.float64)
+    if sample_rate != 16000 or len(wav64) < 400 or not np.isfinite(wav64).all():
         raise AudioValidationError("CAM++ 要求至少 25 ms、16 kHz 的有效单声道 PCM。")
+    if float(np.max(np.abs(wav64))) > 1.001:
+        raise AudioValidationError("CAM++ 波形幅度超出 [-1, 1] 契约，请先归一化。")
+    wav = wav64.astype(np.float32)
     opts = knf.FbankOptions()
     opts.frame_opts.samp_freq = sample_rate
     opts.frame_opts.frame_length_ms = 25

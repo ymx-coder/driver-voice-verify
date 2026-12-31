@@ -714,7 +714,7 @@ def test_ffmpeg_decoder_hardening(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
         captured_cmd.extend(cmd)
         raise PermissionError("access denied")
 
-    monkeypatch.setattr("driver_voice_verify.audio.ffmpeg_decoder.subprocess.run", _raise_perm)
+    monkeypatch.setattr("driver_voice_verify.audio.ffmpeg_decoder.subprocess.Popen", _raise_perm)
     with pytest.raises(AudioDecodeError, match="启动 FFmpeg 子进程失败"):
         _decode_with_ffmpeg_cli(
             wav_path,
@@ -896,11 +896,12 @@ def test_calibrator_atomic_save_source_sha_exclusion_and_breakdown(tmp_path: Pat
     # 无司机样本应抛清晰 ValueError
     with pytest.raises(ValueError, match="未包含任何司机"):
         build_driver_verification_pairs(
-            np.eye(2, dtype=np.float32), ["P1", "P2"], ["passenger", "passenger"]
+            np.eye(2, 192, dtype=np.float32), ["P1", "P2"], ["passenger", "passenger"]
         )
 
     # 传入 source_sha256s 时，同源副本即使录音编号不同也会从探测池剔除
-    vecs = np.array([[1, 0], [1, 0], [1, 0], [0, 1]], dtype=np.float32)
+    vecs = np.zeros((4, 192), dtype=np.float32)
+    vecs[:, :2] = [[1,0],[1,0],[1,0],[0,1]]
     s, y, meta = build_driver_verification_pairs(
         vecs,
         ["D1", "D1", "D1", "P1"],
@@ -1597,6 +1598,8 @@ function makeResponse(ok, status, data, hdrs = {}) {
 
 const sandbox = {
   console,
+  setTimeout,
+  clearTimeout,
   encodeURIComponent,
   AbortController,
   document: { getElementById: (id) => elements[id] || null },

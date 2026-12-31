@@ -17,18 +17,96 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+
 # 每实例一把可重入锁（弱引用登记，不进 state_dict/pickle/deepcopy 路径）：
 # raw_embedding 内部会临时切换 BatchNorm 的 train/eval，必须与并发前向和
 # 外部 mode 切换互斥，否则一线程恢复 train() 时另一线程正在前向。
-_LOCKS: weakref.WeakKeyDictionary[nn.Module, threading.RLock] = weakref.WeakKeyDictionary()
+class ReentrantRWLock:
+    """可重入读写锁：eval 前向共享并行，train/mode 切换独占。"""
+
+    def __init__(self) -> None:
+        self._cond = threading.Condition()
+        self._readers: dict[int, int] = {}
+        self._writer: int | None = None
+        self._writer_count = 0
+        self._waiting_writers = 0
+
+    def acquire_read(self) -> None:
+        me = threading.get_ident()
+        with self._cond:
+            while (
+                self._writer is not None and self._writer != me
+            ) or (self._waiting_writers > 0 and me not in self._readers and self._writer != me):
+                self._cond.wait()
+            self._readers[me] = self._readers.get(me, 0) + 1
+
+    def release_read(self) -> None:
+        me = threading.get_ident()
+        with self._cond:
+            count = self._readers.get(me, 0) - 1
+            if count <= 0:
+                self._readers.pop(me, None)
+                self._cond.notify_all()
+            else:
+                self._readers[me] = count
+
+    def acquire_write(self) -> None:
+        me = threading.get_ident()
+        with self._cond:
+            if self._writer == me:
+                self._writer_count += 1
+                return
+            self._waiting_writers += 1
+            try:
+                while self._writer is not None or any(
+                    tid != me for tid in self._readers
+                ):
+                    self._cond.wait()
+            finally:
+                self._waiting_writers -= 1
+            self._writer = me
+            self._writer_count = 1
+
+    def release_write(self) -> None:
+        with self._cond:
+            self._writer_count -= 1
+            if self._writer_count <= 0:
+                self._writer = None
+                self._cond.notify_all()
+
+    def read(self) -> _RWContext:
+        return _RWContext(self, write=False)
+
+    def write(self) -> _RWContext:
+        return _RWContext(self, write=True)
+
+
+class _RWContext:
+    def __init__(self, lock: ReentrantRWLock, *, write: bool) -> None:
+        self._lock = lock
+        self._write = write
+
+    def __enter__(self) -> None:
+        if self._write:
+            self._lock.acquire_write()
+        else:
+            self._lock.acquire_read()
+
+    def __exit__(self, *exc: object) -> None:
+        if self._write:
+            self._lock.release_write()
+        else:
+            self._lock.release_read()
+
+_LOCKS: weakref.WeakKeyDictionary[nn.Module, ReentrantRWLock] = weakref.WeakKeyDictionary()
 _LOCKS_GUARD = threading.Lock()
 
 
-def _model_lock(model: nn.Module) -> threading.RLock:
+def _model_lock(model: nn.Module) -> ReentrantRWLock:
     with _LOCKS_GUARD:
         lock = _LOCKS.get(model)
         if lock is None:
-            lock = threading.RLock()
+            lock = ReentrantRWLock()
             _LOCKS[model] = lock
         return lock
 
@@ -96,12 +174,19 @@ class LightCAMPlusPlusEncoder(nn.Module):
         self.register_buffer("whitening_matrix", torch.eye(embedding_dim, dtype=torch.float32))
 
     def train(self, mode: bool = True) -> Self:
-        with _model_lock(self):
+        with _model_lock(self).write():
             return super().train(mode)
 
     def raw_embedding(self, log_mel: torch.Tensor) -> torch.Tensor:
         """训练与白化统计共用一个前向过程，避免两处维护池化和投影逻辑。"""
-        with _model_lock(self):
+        lock = _model_lock(self)
+        if self.training:
+            with lock.write():
+                return self._raw_embedding_locked(log_mel)
+        with lock.read():
+            if not self.training:
+                return self._raw_embedding_locked(log_mel)
+        with lock.write():
             return self._raw_embedding_locked(log_mel)
 
     def _raw_embedding_locked(self, log_mel: torch.Tensor) -> torch.Tensor:
@@ -138,7 +223,9 @@ class LightCAMPlusPlusEncoder(nn.Module):
 
     def forward(self, log_mel: torch.Tensor) -> torch.Tensor:
         """输入 (B, 1, F, T) 或 (B, F, T)，输出 L2 归一化的声纹向量。"""
-        with _model_lock(self):
+        lock = _model_lock(self)
+        ctx = lock.write() if self.training else lock.read()
+        with ctx:
             emb = self.raw_embedding(log_mel)
             if not self.training:
                 emb = (emb - self.cohort_mean) @ self.whitening_matrix

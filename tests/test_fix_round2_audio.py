@@ -606,7 +606,12 @@ def test_62_67_weight_sanity_and_wrapped_load_errors(tmp_path: Path) -> None:
 
 def test_66_external_data_in_encoder_id_hash(tmp_path: Path) -> None:
     model = tmp_path / "campp.onnx"
-    model.write_bytes(b"graph-bytes referencing campp.onnx.data")
+    def _field(no, payload):
+        return bytes([(no << 3) | 2, len(payload)]) + payload
+    entry = _field(1, b"location") + _field(2, b"campp.onnx.data")
+    tensor = _field(13, entry)
+    graph = _field(5, tensor)
+    model.write_bytes(_field(7, graph))
     data = tmp_path / "campp.onnx.data"
     data.write_bytes(b"weights-v1")
     first = _model_id(model)

@@ -34,7 +34,7 @@ def _extract_content_text(raw_content: Any) -> str:
             elif isinstance(item, dict) and isinstance(item.get("text"), str):
                 parts.append(item["text"])
             elif isinstance(item, dict) and item.get("type") in {"image_url", "input_audio"}:
-                continue
+                raise ValueError("复核服务 content 含非文本 part，拒绝静默丢弃。")
             else:
                 raise ValueError(f"复核服务 content part 结构无法解析: {type(item).__name__}。")
         return "".join(parts).strip()
@@ -124,6 +124,8 @@ class OpenAICompatibleReviewLLMClient(ReviewLLMClient):
             if isinstance(_value, bool) or not isinstance(_value, int) or _value <= 0:
                 raise ValueError(f"{_name} 必须为正整数，收到 {_value!r}。")
         self._base_url = base_url.rstrip("/")
+        if self._base_url.endswith("/chat/completions"):
+            self._base_url = self._base_url[: -len("/chat/completions")]
         self._api_key = api_key
         self._model = model
         self._timeout = validate_timeout_seconds(timeout_seconds)
@@ -182,9 +184,16 @@ class OpenAICompatibleReviewLLMClient(ReviewLLMClient):
             choices = body.get("choices")
             if not isinstance(choices, list) or not choices:
                 raise ValueError("复核服务响应缺少 choices。")
-            message = choices[0].get("message") if isinstance(choices[0], dict) else None
+            choice = choices[0] if isinstance(choices[0], dict) else {}
+            if choice.get("finish_reason") not in (None, "stop"):
+                raise ValueError(
+                    f"复核服务响应未正常结束（finish_reason={choice.get('finish_reason')!r}），拒绝截断备注。"
+                )
+            message = choice.get("message")
             if not isinstance(message, dict) or "content" not in message:
                 raise ValueError("复核服务响应缺少 message.content。")
+            if message.get("refusal") or message.get("tool_calls"):
+                raise ValueError("复核服务返回 refusal/tool_calls，拒绝当作复核备注。")
             content = _extract_content_text(message["content"])
             if content:
                 self._last_mode = "openai_compatible"

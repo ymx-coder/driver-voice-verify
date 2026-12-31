@@ -10,6 +10,7 @@ import argparse
 import contextlib
 import hashlib
 import json
+import math
 import os
 import random
 import sys
@@ -65,6 +66,22 @@ def _seed_everything(seed: int) -> torch.Generator:
     return torch.Generator().manual_seed(seed)
 
 
+def _recover_interrupted_publish(backup_dir: Path) -> None:
+    journal = backup_dir / "publish_journal.json"
+    if not journal.is_file():
+        return
+    try:
+        entries = json.loads(journal.read_text(encoding="utf-8"))
+    except ValueError:
+        return
+    for entry in entries:
+        backup, target = Path(entry["backup"]), Path(entry["target"])
+        if backup.exists():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            os.replace(backup, target)
+    journal.unlink(missing_ok=True)
+
+
 def _publish_staged_files(staged_files: list[tuple[Path, Path]], backup_dir: Path) -> None:
     """整组发布训练产物：先备份旧文件再逐个替换，任一步失败回滚到发布前状态。
 
@@ -72,6 +89,18 @@ def _publish_staged_files(staged_files: list[tuple[Path, Path]], backup_dir: Pat
     进程被强杀的极端情况由 backup_dir 中的备份文件人工/下次运行恢复。
     """
     backup_dir.mkdir(parents=True, exist_ok=True)
+    _recover_interrupted_publish(backup_dir)
+    journal = backup_dir / "publish_journal.json"
+    journal.write_text(
+        json.dumps(
+            [
+                {"backup": str(backup_dir / dst.name), "target": str(dst)}
+                for _src, dst in staged_files
+                if dst.exists()
+            ]
+        ),
+        encoding="utf-8",
+    )
     backups: list[tuple[Path, Path]] = []  # (backup, target)
     published: list[Path] = []
     try:
@@ -90,7 +119,21 @@ def _publish_staged_files(staged_files: list[tuple[Path, Path]], backup_dir: Pat
         for backup, dst in backups:
             if backup.exists():
                 os.replace(backup, dst)
+        journal.unlink(missing_ok=True)
         raise
+    journal.unlink(missing_ok=True)
+    for backup, _dst in backups:
+        backup.unlink(missing_ok=True)
+
+
+def _validate_hyper(epochs: int, batch_size: int, lr: float, seed: int) -> None:
+    for name, value in (("epochs", epochs), ("batch_size", batch_size)):
+        if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+            raise ValueError(f"{name} 必须为正整数。")
+    if isinstance(lr, bool) or not isinstance(lr, (int, float)) or not math.isfinite(lr) or not 0 < lr < 1:
+        raise ValueError("lr 必须为 (0, 1) 内有限数值。")
+    if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed < 2**31:
+        raise ValueError("seed 必须为 [0, 2^31) 整数。")
 
 
 def _should_drop_last(dataset_size: int, batch_size: int) -> bool:
@@ -109,8 +152,7 @@ def train_tiny_audio_cnn(
     seed: int = 42,
 ) -> dict[str, object]:
     """训练含 8 个残差块的 TinyAudioCNN 导航播报过滤模型。"""
-    if epochs < 1 or batch_size < 1:
-        raise ValueError("epochs 和 batch_size 必须为正整数。")
+    _validate_hyper(epochs, batch_size, lr, seed)
     _seed_everything(seed)
     t0 = time.perf_counter()
 
@@ -119,9 +161,9 @@ def train_tiny_audio_cnn(
     if not train_idx or not val_idx:
         raise ValueError("train 和 val 分组均不能为空，无法训练播报过滤模型。")
 
-    train_x = features[train_idx].astype(np.float32)
+    train_x = features[train_idx]
     train_y = np.array([segments[i].is_natural_speech for i in train_idx], dtype=np.int64)
-    val_x = features[val_idx].astype(np.float32)
+    val_x = features[val_idx]
     val_y = np.array([segments[i].is_natural_speech for i in val_idx], dtype=np.int64)
 
     if set(train_y.tolist()) != {0, 1}:
@@ -156,6 +198,7 @@ def train_tiny_audio_cnn(
     history: list[dict[str, float]] = []
 
     for epoch in range(1, epochs + 1):
+        train_ds.set_epoch(epoch)
         model.train()
         total_loss = 0.0
         n_batches = 0
@@ -249,8 +292,7 @@ def train_local_campp_encoder(
     seed: int = 100,
 ) -> dict[str, object]:
     """仅使用训练集自然对话说话人训练本地 192 维声纹编码器，并仅在验证集上按 EER 选模。"""
-    if epochs < 1 or batch_size < 1:
-        raise ValueError("epochs 和 batch_size 必须为正整数。")
+    _validate_hyper(epochs, batch_size, lr, seed)
     shuffle_gen = _seed_everything(seed)
     t0 = time.perf_counter()
 
@@ -268,9 +310,9 @@ def train_local_campp_encoder(
         raise ValueError("train 分组至少需要 2 名自然对话说话人。")
     spk_to_id = {spk: idx for idx, spk in enumerate(train_speakers)}
 
-    train_x = features[train_nat_idx].astype(np.float32)
+    train_x = features[train_nat_idx]
     train_y = np.array([spk_to_id[segments[i].speaker_id] for i in train_nat_idx], dtype=np.int64)
-    val_x = torch.from_numpy(features[val_nat_idx].astype(np.float32)).unsqueeze(1)
+    val_features = features[val_nat_idx]
     val_spks = [segments[i].speaker_id for i in val_nat_idx]
     val_roles = [segments[i].speaker_role for i in val_nat_idx]
     val_rec_ids = [segments[i].recording_id for i in val_nat_idx]
@@ -302,6 +344,7 @@ def train_local_campp_encoder(
     best_state: dict[str, torch.Tensor] | None = None
 
     for epoch in range(1, epochs + 1):
+        ds.set_epoch(epoch)
         encoder.train()
         head.train()
         running = 0.0
@@ -321,7 +364,16 @@ def train_local_campp_encoder(
         if (epoch >= 8 and epoch % 2 == 0) or epoch == epochs:
             encoder.eval()
             with torch.no_grad():
-                val_embs = encoder(val_x).cpu().numpy().astype(np.float32)
+                val_embs = np.concatenate(
+                    [
+                        encoder(
+                            torch.from_numpy(
+                                np.asarray(val_features[s : s + 128], dtype=np.float32)
+                            ).unsqueeze(1)
+                        ).cpu().numpy()
+                        for s in range(0, len(val_features), 128)
+                    ]
+                ).astype(np.float32)
             scores, labels, _ = build_driver_verification_pairs(
                 val_embs,
                 val_spks,
@@ -352,9 +404,11 @@ def train_local_campp_encoder(
     encoder.whitening_matrix.copy_(torch.eye(192, dtype=torch.float32))
     with torch.no_grad():
         train_raw_embs: list[torch.Tensor] = []
-        train_tensor = torch.from_numpy(train_x).unsqueeze(1)
         for start in range(0, len(train_x), 128):
-            train_raw_embs.append(encoder.raw_embedding(train_tensor[start : start + 128]))
+            batch = torch.from_numpy(
+                np.asarray(train_x[start : start + 128], dtype=np.float32)
+            ).unsqueeze(1)
+            train_raw_embs.append(encoder.raw_embedding(batch))
         raw_mat = torch.cat(train_raw_embs, dim=0).cpu().numpy().astype(np.float64)
         mu = raw_mat.mean(axis=0)
         centered = raw_mat - mu[None, :]
@@ -367,7 +421,16 @@ def train_local_campp_encoder(
         encoder.whitening_matrix.copy_(torch.from_numpy(whitening.astype(np.float32)))
 
         # 白化后在验证集上重新复评 EER，真实记录白化前后的验证集指标差异
-        post_val_embs = encoder(val_x).cpu().numpy().astype(np.float32)
+        post_val_embs = np.concatenate(
+            [
+                encoder(
+                    torch.from_numpy(
+                        np.asarray(val_features[s : s + 128], dtype=np.float32)
+                    ).unsqueeze(1)
+                ).cpu().numpy()
+                for s in range(0, len(val_features), 128)
+            ]
+        ).astype(np.float32)
     post_scores, post_labels, _ = build_driver_verification_pairs(
         post_val_embs,
         val_spks,
@@ -429,6 +492,7 @@ def main() -> None:
     segments, features = load_dataset(args.data_dir)
 
     args.checkpoints_dir.mkdir(parents=True, exist_ok=True)
+    _recover_interrupted_publish(args.checkpoints_dir / ".publish_backup")
     summary_path = args.checkpoints_dir / "train_summary.json"
     existing_summary = (
         json.loads(summary_path.read_text(encoding="utf-8")) if summary_path.exists() else {}
@@ -494,7 +558,7 @@ def main() -> None:
         json.loads(staged_summary.read_text(encoding="utf-8"))
         staged_files.append((staged_summary, summary_path))
 
-        _publish_staged_files(staged_files, staging / "backup")
+        _publish_staged_files(staged_files, args.checkpoints_dir / ".publish_backup")
 
     print(serialized_summary)
 

@@ -144,6 +144,11 @@ def extract_log_mel(
     ):
         if isinstance(_value, bool) or not isinstance(_value, (int, np.integer)) or _value <= 0:
             raise ValueError(f"{_name} 必须为正整数，收到 {_value!r}。")
+    if n_fft > 16384 or win_length > 16384 or hop_length < 40 or n_mels > 256:
+        raise ValueError(
+            "声学参数超出安全上限（n_fft/win_length<=16384、hop_length>=40、n_mels<=256），"
+            f"收到 n_fft={n_fft}, win_length={win_length}, hop_length={hop_length}, n_mels={n_mels}。"
+        )
     if win_length <= 0 or hop_length <= 0 or n_fft < win_length:
         raise ValueError(
             f"分帧参数须满足 n_fft >= win_length > 0 且 hop_length > 0，"
@@ -163,6 +168,8 @@ def extract_log_mel(
 
     # 分帧加 Hann 窗后做向量化 rFFT
     n_frames = 1 + (len(wav) - win_length) // hop_length
+    if n_frames > 20000 or n_frames * win_length > 40_000_000:
+        raise ValueError("Log-Mel 帧矩阵超出安全上限，请检查 hop_length/win_length 与片段时长。")
     stride = wav.strides[0]
     frames = np.lib.stride_tricks.as_strided(
         wav,

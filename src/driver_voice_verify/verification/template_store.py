@@ -19,6 +19,7 @@ import math
 import os
 import secrets
 import sqlite3
+import threading
 import uuid
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
@@ -28,7 +29,12 @@ from typing import Any, Literal
 import numpy as np
 from pydantic import SecretStr, ValidationError
 
-from driver_voice_verify.exceptions import AudioValidationError, VoiceVerifyError
+from driver_voice_verify.exceptions import (
+    AudioValidationError,
+    EncoderMismatchError,
+    TemplateDataError,
+    VoiceVerifyError,
+)
 from driver_voice_verify.schemas import MAX_AI_NOTE_LENGTH, ReviewTicket
 
 logger = logging.getLogger("driver_voice_verify.verification.template_store")
@@ -50,26 +56,56 @@ class ReviewAlreadyResolved(VoiceVerifyError):
 
 
 def _tighten_db_permissions(db_path: Path) -> None:
-    """把 SQLite 库及 WAL/SHM 收紧为 0600（POSIX）；Windows 上 chmod 尽力而为（bug 34）。"""
+    """把 SQLite 库及 WAL/SHM 收紧为 0600；符号链接一律不跟随 chmod。"""
     for suffix in ("", "-wal", "-shm"):
         candidate = Path(f"{db_path}{suffix}")
         try:
-            if candidate.exists():
+            if candidate.exists() and not candidate.is_symlink():
                 os.chmod(candidate, 0o600)
         except OSError:
             pass
 
 
 def _ensure_db_file(db_path: Path) -> None:
-    """以 0600 预创建库文件，缩小默认权限窗口。"""
+    """以 0600 预创建库文件；路径为符号链接时拒绝，防写到预期外并改目标权限。"""
+    if db_path.is_symlink():
+        raise ValueError(f"数据库路径不得为符号链接: {db_path}")
     db_path.parent.mkdir(parents=True, exist_ok=True)
+    if db_path.is_symlink():
+        raise ValueError(f"数据库路径不得为符号链接: {db_path}")
     if not db_path.exists():
+        flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY
+        if hasattr(os, "O_NOFOLLOW"):
+            flags |= os.O_NOFOLLOW
         try:
-            fd = os.open(db_path, os.O_CREAT | os.O_WRONLY, 0o600)
+            fd = os.open(db_path, flags, 0o600)
             os.close(fd)
-        except OSError:
+        except FileExistsError:
             pass
     _tighten_db_permissions(db_path)
+
+
+def _validate_table_schema(conn: sqlite3.Connection, table: str, columns: dict[str, str], pk: str) -> None:
+    """存量表结构校验：主键约束、列类型、额外 NOT NULL 无默认列启动期暴露。"""
+    info = list(conn.execute(f"PRAGMA table_info({table})"))
+    by_name = {row["name"]: row for row in info}
+    if pk not in by_name:
+        raise RuntimeError(f"存量库表 {table} 缺少主键列 {pk}，无法自动迁移，请人工修复后重启。")
+    if not by_name[pk]["pk"]:
+        raise RuntimeError(f"存量库表 {table} 的 {pk} 无主键约束，请人工修复后重启。")
+    for name, ddl in columns.items():
+        if name in by_name:
+            expected_type = ddl.split()[0]
+            actual_type = str(by_name[name]["type"] or "").upper()
+            if actual_type and expected_type not in actual_type:
+                raise RuntimeError(
+                    f"存量库表 {table} 列 {name} 类型 {actual_type} 与预期 {expected_type} 不符。"
+                )
+    for row in info:
+        if row["name"] not in columns and row["notnull"] and row["dflt_value"] is None and not row["pk"]:
+            raise RuntimeError(
+                f"存量库表 {table} 含额外 NOT NULL 无默认列 {row['name']}，请人工修复后重启。"
+            )
 
 
 def _keystream(enc_key: bytes, nonce: bytes, length: int) -> bytes:
@@ -128,7 +164,7 @@ def _parse_enc_body(stored: str, prefix: str) -> tuple[bytes, bytes, str]:
             tag_hex,
         )
     except Exception as exc:
-        raise AudioValidationError("加密声纹模板格式损坏，请重新注册。") from exc
+        raise TemplateDataError("加密声纹模板格式损坏，请重新注册。") from exc
 
 
 def _decrypt_embedding_json(
@@ -148,7 +184,7 @@ def _decrypt_embedding_json(
     """
     if stored.startswith(_ENC_PREFIX_V3):
         if not secret:
-            raise AudioValidationError(
+            raise TemplateDataError(
                 "声纹模板已加密存储，请配置 TEMPLATE_ENCRYPTION_KEY 后重试。"
             )
         nonce, cipher, tag_hex = _parse_enc_body(stored, _ENC_PREFIX_V3)
@@ -159,7 +195,7 @@ def _decrypt_embedding_json(
         aad = _aad_bytes_v3(driver_id, version, encoder_id, sample_count)
         expected_tag = hmac.new(mac_key, aad + nonce + cipher, hashlib.sha256).hexdigest()
         if not hmac.compare_digest(expected_tag, tag_hex):
-            raise AudioValidationError(
+            raise TemplateDataError(
                 "声纹模板完整性校验失败（密钥不匹配、归属上下文不符或数据被篡改）。"
             )
         stream = _keystream(enc_key, nonce, len(cipher))
@@ -167,7 +203,7 @@ def _decrypt_embedding_json(
 
     if stored.startswith(_ENC_PREFIX_V2):
         if not secret:
-            raise AudioValidationError(
+            raise TemplateDataError(
                 "声纹模板已加密存储，请配置 TEMPLATE_ENCRYPTION_KEY 后重试。"
             )
         nonce, cipher, tag_hex = _parse_enc_body(stored, _ENC_PREFIX_V2)
@@ -178,7 +214,7 @@ def _decrypt_embedding_json(
         aad = _aad_bytes_v2(driver_id, version)
         expected_tag = hmac.new(mac_key, aad + nonce + cipher, hashlib.sha256).hexdigest()
         if not hmac.compare_digest(expected_tag, tag_hex):
-            raise AudioValidationError(
+            raise TemplateDataError(
                 "声纹模板完整性校验失败（密钥不匹配、归属上下文不符或数据被篡改）。"
             )
         enc_key = hashlib.pbkdf2_hmac(
@@ -189,7 +225,7 @@ def _decrypt_embedding_json(
 
     if stored.startswith(_ENC_PREFIX_V1):
         if not secret:
-            raise AudioValidationError(
+            raise TemplateDataError(
                 "声纹模板已加密存储，请配置 TEMPLATE_ENCRYPTION_KEY 后重试。"
             )
         nonce, cipher, tag_hex = _parse_enc_body(stored, _ENC_PREFIX_V1)
@@ -199,7 +235,7 @@ def _decrypt_embedding_json(
         )
         expected_tag = hmac.new(mac_key, nonce + cipher, hashlib.sha256).hexdigest()
         if not hmac.compare_digest(expected_tag, tag_hex):
-            raise AudioValidationError("声纹模板完整性校验失败（密钥不匹配或数据被篡改）。")
+            raise TemplateDataError("声纹模板完整性校验失败（密钥不匹配或数据被篡改）。")
         enc_key = hashlib.pbkdf2_hmac(
             "sha256", secret_bytes, b"voice-enc:" + nonce, _PBKDF2_ITERS_V1, 32
         )
@@ -207,7 +243,7 @@ def _decrypt_embedding_json(
         return bytes(a ^ b for a, b in zip(cipher, stream, strict=True)).decode("utf-8"), True
 
     if secret:
-        raise AudioValidationError("当前已启用声纹静态加密，拒绝读取未加密的明文模板，请重新注册。")
+        raise TemplateDataError("当前已启用声纹静态加密，拒绝读取未加密的明文模板，请重新注册。")
     return stored, False
 
 
@@ -265,7 +301,15 @@ class VoiceTemplateStore:
             else str(encryption_key)
         )
         self._encryption_key = raw_key.strip()
-        self._audit_retention_days = max(1, int(deletion_audit_retention_days))
+        if (
+            isinstance(deletion_audit_retention_days, bool)
+            or not isinstance(deletion_audit_retention_days, int)
+            or not 1 <= deletion_audit_retention_days <= 3650
+        ):
+            raise ValueError("deletion_audit_retention_days 必须为 1..3650 的整数。")
+        self._audit_retention_days = deletion_audit_retention_days
+        self._enroll_locks: dict[str, threading.Lock] = {}
+        self._enroll_locks_guard = threading.Lock()
         _ensure_db_file(self.db_path)
         self._init_schema()
         _tighten_db_permissions(self.db_path)
@@ -284,8 +328,20 @@ class VoiceTemplateStore:
         return conn
 
     def _purge_expired_audit(self, conn: sqlite3.Connection) -> None:
-        cutoff = (datetime.now(UTC) - timedelta(days=self._audit_retention_days)).isoformat()
-        conn.execute("DELETE FROM deletion_audit WHERE deleted_at < ?", (cutoff,))
+        cutoff = datetime.now(UTC) - timedelta(days=self._audit_retention_days)
+        expired: list[str] = []
+        for audit_id, deleted_at in conn.execute(
+            "SELECT audit_id, deleted_at FROM deletion_audit"
+        ):
+            try:
+                parsed = datetime.fromisoformat(str(deleted_at).replace("Z", "+00:00"))
+            except ValueError:
+                continue
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=UTC)
+            if parsed < cutoff:
+                expired.append(audit_id)
+        conn.executemany("DELETE FROM deletion_audit WHERE audit_id = ?", [(a,) for a in expired])
 
     def _init_schema(self) -> None:
         with closing(self._connect()) as conn, conn:
@@ -294,14 +350,10 @@ class VoiceTemplateStore:
                 definitions = ", ".join(f"{name} {ddl}" for name, ddl in columns.items())
                 conn.execute(f"CREATE TABLE IF NOT EXISTS {table} ({definitions})")
                 existing = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
-                pk = _PRIMARY_KEYS[table]
-                if pk not in existing:
-                    raise RuntimeError(
-                        f"存量库表 {table} 缺少主键列 {pk}，无法自动迁移，请人工修复后重启。"
-                    )
                 for name, ddl in columns.items():
-                    if name not in existing:
+                    if name not in existing and name != _PRIMARY_KEYS[table]:
                         conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}")
+                _validate_table_schema(conn, table, columns, _PRIMARY_KEYS[table])
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_review_status "
                 "ON review_tickets(status, created_at DESC)"
@@ -314,6 +366,15 @@ class VoiceTemplateStore:
     def enroll_driver(
         self, driver_id: str, embeddings: list[np.ndarray], *, encoder_id: str | None = None
     ) -> tuple[int, int]:
+        # 同司机注册进程内串行，避免 CAS 冲突重试放大 PBKDF2。
+        with self._enroll_locks_guard:
+            lock = self._enroll_locks.setdefault(driver_id, threading.Lock())
+        with lock:
+            return self._enroll_driver_locked(driver_id, embeddings, encoder_id=encoder_id)
+
+    def _enroll_driver_locked(
+        self, driver_id: str, embeddings: list[np.ndarray], *, encoder_id: str | None = None
+    ) -> tuple[int, int]:
         """注册或显式重注册司机 192 维声纹模板，返回 (sample_count, version)。
 
         PBKDF2 在写事务外预计算（bug 33）：先无锁读当前 version 算新版本并加密，
@@ -322,18 +383,27 @@ class VoiceTemplateStore:
         """
         if not embeddings:
             raise ValueError("至少需要一条语音样本完成声纹注册。")
-        stacked = np.stack(
-            [np.asarray(e, dtype=np.float32).reshape(-1) for e in embeddings], axis=0
-        )
-        if stacked.shape[1] != 192 or not np.isfinite(stacked).all():
+        rows: list[np.ndarray] = []
+        for e in embeddings:
+            raw = np.asarray(e)
+            if raw.dtype.kind not in "fiu" or raw.shape not in {(192,), (1, 192)}:
+                raise AudioValidationError(
+                    f"注册向量须为 (192,) 实数数组，收到 shape={raw.shape} dtype={raw.dtype}。"
+                )
+            rows.append(raw.reshape(192).astype(np.float64))
+        stacked = np.stack(rows, axis=0)
+        if not np.isfinite(stacked).all():
             raise AudioValidationError("注册语音未能生成有效的 192 维声纹向量。")
-        norms = np.linalg.norm(stacked, axis=1, keepdims=True)
-        if np.any(norms < 1e-8):
+        scales = np.max(np.abs(stacked), axis=1, keepdims=True)
+        if np.any(scales == 0):
             raise AudioValidationError("注册语音生成了空声纹。")
-        centroid = (stacked / norms).mean(axis=0)
-        if np.linalg.norm(centroid) < 1e-8:
+        scaled = stacked / scales
+        norms = np.linalg.norm(scaled, axis=1, keepdims=True)
+        centroid = (scaled / norms).mean(axis=0)
+        centroid_norm = float(np.linalg.norm(centroid))
+        if centroid_norm < 1e-8:
             raise AudioValidationError("注册样本之间差异过大，请重新录制。")
-        centroid /= np.linalg.norm(centroid)
+        centroid = (centroid / centroid_norm).astype(np.float32)
 
         raw_json = json.dumps([round(float(x), 6) for x in centroid.tolist()])
         sample_count = len(embeddings)
@@ -388,14 +458,18 @@ class VoiceTemplateStore:
         """读取司机 192 维声纹模板与当前版本号；旧格式密文读到即升级为 ENCv3。"""
         with closing(self._connect()) as conn:
             row = conn.execute(
-                "SELECT embedding_json, version, encoder_id, sample_count "
+                "SELECT CASE WHEN length(embedding_json) > 65536 THEN NULL "
+                "ELSE embedding_json END AS embedding_json, "
+                "length(embedding_json) AS stored_len, version, encoder_id, sample_count "
                 "FROM driver_templates WHERE driver_id = ?",
                 (driver_id,),
             ).fetchone()
         if not row:
             return None
+        if row["stored_len"] is not None and int(row["stored_len"]) > 65536:
+            raise TemplateDataError("声纹模板存储值异常过大，疑似损坏，请重新注册。")
         if encoder_id is not None and row["encoder_id"] != encoder_id:
-            raise AudioValidationError("注册模板与当前声纹模型不匹配，请使用同一权重重新注册。")
+            raise EncoderMismatchError("注册模板与当前声纹模型不匹配，请使用同一权重重新注册。")
         version = int(row["version"])
         sample_count = int(row["sample_count"] or 0)
         stored = str(row["embedding_json"])
@@ -407,9 +481,17 @@ class VoiceTemplateStore:
             encoder_id=row["encoder_id"],
             sample_count=sample_count,
         )
-        vec = np.asarray(json.loads(plain_json), dtype=np.float32)
-        if vec.shape != (192,) or not np.isfinite(vec).all() or np.linalg.norm(vec) < 1e-8:
-            raise AudioValidationError("声纹模板无效，请重新注册。")
+        try:
+            parsed = json.loads(plain_json)
+        except ValueError as exc:
+            raise TemplateDataError("声纹模板内容损坏，请重新注册。") from exc
+        raw_vec = np.asarray(parsed)
+        if raw_vec.dtype.kind not in "fiu" or raw_vec.shape != (192,):
+            raise TemplateDataError("声纹模板无效，请重新注册。")
+        vec64 = raw_vec.astype(np.float64)
+        if not np.isfinite(vec64).all() or float(np.max(np.abs(vec64))) == 0.0:
+            raise TemplateDataError("声纹模板无效，请重新注册。")
+        vec = (vec64 / float(np.max(np.abs(vec64)))).astype(np.float32)
         if needs_upgrade and self._encryption_key:
             # 自动升级（bug 32）：KDF 在事务外，CAS 写回避免覆盖并发重注册。
             upgraded = _encrypt_embedding_json(
@@ -430,7 +512,7 @@ class VoiceTemplateStore:
                     )
             except sqlite3.Error:
                 logger.warning("模板 %s 旧格式升级写回失败，下次读取重试。", driver_id)
-        vec /= max(float(np.linalg.norm(vec)), 1e-8)
+        vec = (vec / float(np.linalg.norm(vec))).astype(np.float32)
         return vec, version
 
     def delete_driver_detailed(self, driver_id: str) -> dict[str, Any]:
@@ -465,12 +547,21 @@ class VoiceTemplateStore:
                         now,
                     ),
                 )
+        wal_purged = True
         if deleted_templates > 0 or deleted_tickets > 0:
-            try:
-                with closing(self._connect()) as conn:
-                    conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-            except sqlite3.Error:
-                logger.warning("删除 %s 后 WAL checkpoint 失败。", driver_id)
+            wal_purged = False
+            for _attempt in range(5):
+                try:
+                    with closing(self._connect()) as conn:
+                        result = conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+                    if result is not None and int(result[0]) == 0:
+                        wal_purged = True
+                        break
+                except sqlite3.Error:
+                    logger.warning("删除 %s 后 WAL checkpoint 失败。", driver_id)
+                    break
+            if not wal_purged:
+                logger.warning("删除 %s 后 WAL 仍被占用，物理清除未完成。", driver_id)
             _tighten_db_permissions(self.db_path)
         status = (
             "deleted"
@@ -484,6 +575,7 @@ class VoiceTemplateStore:
             "status": status,
             "deleted_templates": deleted_templates,
             "deleted_tickets": deleted_tickets,
+            "physical_purge_complete": wal_purged,
         }
 
     def delete_driver(self, driver_id: str) -> bool:
@@ -623,6 +715,8 @@ class VoiceTemplateStore:
         reviewer_id: str,
     ) -> ReviewTicket | None:
         """人工复核结案，记录复核人与结案时间。"""
+        if resolution not in ("CONFIRMED_MATCH", "CONFIRMED_MISMATCH"):
+            raise AudioValidationError("resolution 无效。")
         if (
             not reviewer_id
             or len(reviewer_id) > 64

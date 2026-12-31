@@ -66,7 +66,22 @@ def test_reviewer_identity_is_bound_to_server(tmp_path):
     ],
 )
 def test_segment_signals_do_not_identify_the_driver(labels, signal):
-    segments = [SimpleNamespace(decision=t, start_sec=0, end_sec=1) for t in labels]
+    scores = {
+        "FILTERED_NON_TARGET": None,
+        "REJECT_MISMATCH": 0.0,
+        "MANUAL_REVIEW": 0.5,
+        "ACCEPT_MATCH": 0.9,
+    }
+    segments = [
+        SimpleNamespace(
+            decision=t,
+            start_sec=0,
+            end_sec=1,
+            cosine_similarity=scores[t],
+            review_note="BROADCAST_FILTERED: 合成播报" if t == "FILTERED_NON_TARGET" else None,
+        )
+        for t in labels
+    ]
     summary = summarize(
         SimpleNamespace(segments=segments, template_version=3, excluded_overlap_count=0)
     )
@@ -81,6 +96,32 @@ def test_segment_signals_do_not_identify_the_driver(labels, signal):
     )
     assert summary["recommended_action"] == expected_action
     assert "严禁单凭声纹自动判罚" in summary["policy_notice"]
+
+
+@pytest.mark.parametrize(
+    ("reason", "decision", "signal"),
+    [
+        ("ALL_OVERLAP", "MANUAL_REVIEW", "inconclusive"),
+        ("TOO_SHORT", "MANUAL_REVIEW", "inconclusive"),
+        ("NO_SPEECH_DETECTED", "FILTERED_NON_TARGET", "insufficient_audio"),
+    ],
+)
+def test_no_window_preserves_signal_without_counting_inference(reason, decision, signal):
+    segment = SimpleNamespace(
+        start_sec=0,
+        end_sec=1,
+        decision=decision,
+        cosine_similarity=None,
+        review_note=f"{reason}: 无可核验语音",
+    )
+    result = SimpleNamespace(
+        segments=[segment], template_version=3, excluded_overlap_count=int(reason == "ALL_OVERLAP")
+    )
+    summary = summarize(result)
+    assert summary["signal"] == signal
+    assert summary["segments"] == [{"start_sec": 0, "end_sec": 1, "decision": decision}]
+    assert summary["filtered_broadcast_count"] == 0
+    assert summary["compared_segment_count"] == 0
 
 
 def test_followup_requires_separate_evidence_and_receipt(tmp_path):

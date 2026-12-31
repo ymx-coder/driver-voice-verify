@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import re
 import sqlite3
@@ -19,10 +20,10 @@ from driver_voice_verify.schemas import RecordingVerificationResponse
 
 logger = logging.getLogger("driver_voice_verify.verification.trip_review")
 
-Ref = Annotated[str, Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{1,79}$")]
+Ref = Annotated[str, Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}$")]
 Trigger = Literal["passenger_report", "identity_alert"]
-_REF_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{1,79}$")
-_ACTOR_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{1,63}$")
+_REF_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}$")
+_ACTOR_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$")
 _MAX_PAGE_OFFSET = 1_000_000
 _BACKFILL_KEY = "refs_backfill_v2"
 
@@ -88,8 +89,13 @@ def summarize(result: RecordingVerificationResponse | None) -> dict:
         for s in result.segments
     ]
     labels = {s.decision for s in result.segments}
-    filtered_count = sum(1 for s in result.segments if s.decision == "FILTERED_NON_TARGET")
-    compared_count = sum(1 for s in result.segments if s.decision != "FILTERED_NON_TARGET")
+    # 静音和全程重叠也会生成一条片段说明。用过滤原因和实际得分统计两步各自的处理量。
+    filtered_count = sum(
+        s.decision == "FILTERED_NON_TARGET"
+        and (getattr(s, "review_note", None) or "").startswith("BROADCAST_FILTERED:")
+        for s in result.segments
+    )
+    compared_count = sum(1 for s in result.segments if getattr(s, 'cosine_similarity', None) is not None)
     if "ACCEPT_MATCH" in labels:
         signal = "match_present"
         recommended_action = "verify_after_independent_check"
@@ -119,7 +125,7 @@ def _tighten_db_permissions(db_path: Path) -> None:
     for suffix in ("", "-wal", "-shm"):
         candidate = Path(f"{db_path}{suffix}")
         try:
-            if candidate.exists():
+            if candidate.exists() and not candidate.is_symlink():
                 os.chmod(candidate, 0o600)
         except OSError:
             pass
@@ -127,13 +133,29 @@ def _tighten_db_permissions(db_path: Path) -> None:
 
 def _parse_case(raw: object, trip_id: str) -> dict | None:
     """解析一行 details；损坏返回 None 并记录，不抛异常拖垮调用方（bug 30）。"""
+    def _reject_constant(value: str) -> object:
+        raise ValueError(f"非标准 JSON 常量 {value}")
+
     try:
-        case = json.loads(raw)  # type: ignore[arg-type]
+        case = json.loads(raw, parse_constant=_reject_constant)  # type: ignore[arg-type]
     except (TypeError, ValueError, RecursionError):
         logger.warning("行程复核单 %s 的 details 不是合法 JSON，已隔离。", trip_id)
         return None
     if not isinstance(case, dict) or not isinstance(case.get("history", []), list):
         logger.warning("行程复核单 %s 的 details 结构损坏，已隔离。", trip_id)
+        return None
+
+    def _finite(value: object) -> bool:
+        if isinstance(value, float):
+            return math.isfinite(value)
+        if isinstance(value, dict):
+            return all(_finite(v) for v in value.values())
+        if isinstance(value, list):
+            return all(_finite(v) for v in value)
+        return True
+
+    if not _finite(case):
+        logger.warning("行程复核单 %s 的 details 含非有限数值，已隔离。", trip_id)
         return None
     return case
 
@@ -174,12 +196,19 @@ class TripReviews:
 
     def __init__(self, path: Path):
         self.path = Path(path)
+        if self.path.is_symlink():
+            raise ValueError(f"数据库路径不得为符号链接: {self.path}")
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        if self.path.is_symlink():
+            raise ValueError(f"数据库路径不得为符号链接: {self.path}")
         if not self.path.exists():
+            flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY
+            if hasattr(os, "O_NOFOLLOW"):
+                flags |= os.O_NOFOLLOW
             try:
-                fd = os.open(self.path, os.O_CREAT | os.O_WRONLY, 0o600)
+                fd = os.open(self.path, flags, 0o600)
                 os.close(fd)
-            except OSError:
+            except FileExistsError:
                 pass
         _tighten_db_permissions(self.path)
         with closing(self._connect()) as db, db:
@@ -188,14 +217,18 @@ class TripReviews:
                 definitions = ", ".join(f"{name} {ddl}" for name, ddl in columns.items())
                 db.execute(f"CREATE TABLE IF NOT EXISTS {table} ({definitions})")
                 existing = {row[1] for row in db.execute(f"PRAGMA table_info({table})")}
-                pk = _PRIMARY_KEYS[table]
-                if pk not in existing:
-                    raise RuntimeError(
-                        f"存量库表 {table} 缺少主键列 {pk}，无法自动迁移，请人工修复后重启。"
-                    )
                 for name, ddl in columns.items():
-                    if name not in existing:
+                    if name not in existing and name != _PRIMARY_KEYS[table]:
                         db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}")
+                db.row_factory = sqlite3.Row
+                try:
+                    from driver_voice_verify.verification.template_store import (
+                        _validate_table_schema,
+                    )
+
+                    _validate_table_schema(db, table, columns, _PRIMARY_KEYS[table])
+                finally:
+                    db.row_factory = None
             db.execute("CREATE INDEX IF NOT EXISTS review_queue ON trip_reviews(state,created_at)")
             self._backfill_refs_once(db)
         _tighten_db_permissions(self.path)
@@ -206,11 +239,7 @@ class TripReviews:
         损坏行隔离：记录 trip_id、状态置 quarantined 使其离开待复核队列，
         不让一行损坏拖垮 lifespan。回填含 risk_ref/audio_ref（bug 31）。
         """
-        done = db.execute(
-            "SELECT value FROM trip_review_meta WHERE key=?", (_BACKFILL_KEY,)
-        ).fetchone()
-        if done:
-            return
+        # 每次启动都回填：恢复/导入的旧行也须登记，重复 ref 的后到行程隔离。
         corrupt: list[str] = []
         rows = db.execute("SELECT trip_id, details, created_at FROM trip_reviews").fetchall()
         for trip_id, details_raw, created_at in rows:
@@ -235,12 +264,27 @@ class TripReviews:
                 refs.append((entry.get("referral_ref"), "referral_ref", at))
             for ref_value, ref_kind, at in refs:
                 if isinstance(ref_value, str) and ref_value:
+                    owner = db.execute(
+                        "SELECT trip_id FROM trip_review_refs WHERE ref_value=?", (ref_value,)
+                    ).fetchone()
+                    if owner is not None and owner[0] != trip_id:
+                        corrupt.append(trip_id)
+                        db.execute(
+                            "UPDATE trip_reviews SET state='quarantined' WHERE trip_id=? "
+                            "AND state IN ('pending','awaiting_recheck')",
+                            (trip_id,),
+                        )
+                        logger.warning(
+                            "行程 %s 的凭据 %s 与 %s 重复，已隔离。", trip_id, ref_value, owner[0]
+                        )
+                        continue
                     db.execute(
-                        "INSERT OR IGNORE INTO trip_review_refs VALUES (?,?,?,?)",
+                        "INSERT OR IGNORE INTO trip_review_refs "
+                        "(ref_value, ref_kind, trip_id, created_at) VALUES (?,?,?,?)",
                         (ref_value, ref_kind, trip_id, str(at or created_at)),
                     )
         db.execute(
-            "INSERT OR REPLACE INTO trip_review_meta VALUES (?,?)",
+            "INSERT OR REPLACE INTO trip_review_meta (key, value) VALUES (?,?)",
             (_BACKFILL_KEY, json.dumps({"corrupt_trip_ids": corrupt})),
         )
         if corrupt:
@@ -261,12 +305,16 @@ class TripReviews:
 
     @staticmethod
     def _read(db: sqlite3.Connection, trip_id: str) -> dict:
-        row = db.execute("SELECT details FROM trip_reviews WHERE trip_id=?", (trip_id,)).fetchone()
+        row = db.execute(
+            "SELECT state, details FROM trip_reviews WHERE trip_id=?", (trip_id,)
+        ).fetchone()
         if not row:
             raise ReviewMissing("行程复核单不存在")
-        case = _parse_case(row[0], trip_id)
-        if case is None:
-            raise ReviewCorrupt(f"行程复核单 {trip_id} 数据损坏，已隔离，请人工处理。")
+        case = _parse_case(row[1], trip_id)
+        if case is None or case.get("state") != row[0]:
+            raise ReviewCorrupt(
+                f"行程复核单 {trip_id} 状态列与 details 不一致，已隔离，请人工处理。"
+            )
         return case
 
     def exists(self, trip_id: str) -> bool:
@@ -280,54 +328,30 @@ class TripReviews:
             return self._read(db, trip_id)
 
     def pending(self, limit: int, offset: int = 0) -> tuple[list[dict], int]:
-        """分页查询待复核队列，返回 (当前页行程摘要列表, 待复核总数)。
-
-        有效记录计数与分页在同一读事务快照内完成（bug 49）；offset 钳制上界，
-        超大值不再触发 SQLite int64 溢出（bug 46）；损坏行跳过并隔离（bug 30）。
-        """
+        """分页查询待复核队列（只读：损坏/状态不一致行跳过，隔离在启动回填时完成）。"""
         safe_limit = max(1, min(int(limit), 200))
         safe_offset = max(0, min(int(offset), _MAX_PAGE_OFFSET))
         with closing(self._connect()) as db:
             db.execute("BEGIN")
             items: list[dict] = []
             total = 0
-            found_corrupt = False
             try:
                 rows = db.execute(
-                    """SELECT trip_id, details FROM trip_reviews
+                    """SELECT trip_id, state, details FROM trip_reviews
                        WHERE state IN ('pending','awaiting_recheck')
                        ORDER BY created_at,trip_id"""
                 )
-                for trip_id, details_raw in rows:
+                for trip_id, state, details_raw in rows:
                     case = _parse_case(details_raw, trip_id)
-                    if case is None:
-                        if not found_corrupt:
-                            # Keep quarantine bookkeeping bounded in Python.
-                            db.execute(
-                                "CREATE TEMP TABLE pending_corrupt_ids (trip_id TEXT PRIMARY KEY)"
-                            )
-                            found_corrupt = True
-                        db.execute(
-                            "INSERT INTO pending_corrupt_ids VALUES (?)", (trip_id,)
-                        )
+                    if case is None or case.get("state") != state:
                         continue
                     if safe_offset <= total < safe_offset + safe_limit:
                         items.append(
                             {k: v for k, v in case.items() if k not in {"history", "segments"}}
                         )
                     total += 1
-                db.commit()
-            except BaseException:
-                db.rollback()
-                raise
-            if found_corrupt:
-                with db:
-                    db.execute("BEGIN IMMEDIATE")
-                    db.execute(
-                        "UPDATE trip_reviews SET state='quarantined' "
-                        "WHERE state IN ('pending','awaiting_recheck') "
-                        "AND trip_id IN (SELECT trip_id FROM pending_corrupt_ids)"
-                    )
+            finally:
+                db.execute("ROLLBACK")
             return items, total
 
     def open(
@@ -352,6 +376,25 @@ class TripReviews:
                 raise ReviewInvalidInput(f"{name} 格式无效。")
         if audio_ref is not None and audio_ref == risk_ref:
             raise ReviewConflict("风险凭据与音频凭据必须能分别追溯")
+        if trigger not in ("passenger_report", "identity_alert"):
+            raise ReviewInvalidInput("trigger 格式无效。")
+        if result is not None:
+            if result.driver_id != driver_id or any(
+                s.driver_id != driver_id for s in result.segments
+            ):
+                raise ReviewInvalidInput("核验结果与 driver_id 不一致。")
+            if not isinstance(encoder, str) or not encoder.strip():
+                raise ReviewInvalidInput("encoder 无效。")
+            try:
+                reject_thr, accept_thr = thresholds
+            except (TypeError, ValueError) as exc:
+                raise ReviewInvalidInput("thresholds 无效。") from exc
+            if not (
+                math.isfinite(reject_thr)
+                and math.isfinite(accept_thr)
+                and 0 <= reject_thr < accept_thr <= 1
+            ):
+                raise ReviewInvalidInput("thresholds 无效。")
         now = datetime.now(UTC).isoformat()
         case = {
             "trip_id": trip_id,
@@ -370,13 +413,17 @@ class TripReviews:
         with closing(self._connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             if result:
+                if not db.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='driver_templates'"
+                ).fetchone():
+                    raise ReviewConflict("模板表不存在，无法核对核验结果的模板版本。")
                 template = db.execute(
                     "SELECT version FROM driver_templates WHERE driver_id=?", (driver_id,)
                 ).fetchone()
                 if not template or template[0] != result.template_version:
                     raise ReviewConflict("核验期间注册模板发生变化，请重新核对")
             written = db.execute(
-                """INSERT INTO trip_reviews VALUES (?,?,?,?,?) ON CONFLICT(trip_id) DO NOTHING""",
+                """INSERT INTO trip_reviews (trip_id, driver_id, state, details, created_at) VALUES (?,?,?,?,?) ON CONFLICT(trip_id) DO NOTHING""",
                 (trip_id, driver_id, "pending", json.dumps(case), now),
             )
             if not written.rowcount:
@@ -384,12 +431,12 @@ class TripReviews:
             # risk_ref/audio_ref 同事务登记全局防复用表（bug 31）。
             try:
                 db.execute(
-                    "INSERT INTO trip_review_refs VALUES (?,?,?,?)",
+                    "INSERT INTO trip_review_refs (ref_value, ref_kind, trip_id, created_at) VALUES (?,?,?,?)",
                     (risk_ref, "risk_ref", trip_id, now),
                 )
                 if audio_ref:
                     db.execute(
-                        "INSERT INTO trip_review_refs VALUES (?,?,?,?)",
+                        "INSERT INTO trip_review_refs (ref_value, ref_kind, trip_id, created_at) VALUES (?,?,?,?)",
                         (audio_ref, "audio_ref", trip_id, now),
                     )
             except sqlite3.IntegrityError as exc:
@@ -426,12 +473,12 @@ class TripReviews:
             # （risk_ref/audio_ref 已在建单时登记，同样会被此表拦截）。
             try:
                 db.execute(
-                    "INSERT INTO trip_review_refs VALUES (?,?,?,?)",
+                    "INSERT INTO trip_review_refs (ref_value, ref_kind, trip_id, created_at) VALUES (?,?,?,?)",
                     (action.evidence_ref, "evidence_ref", trip_id, now),
                 )
                 if action.referral_ref:
                     db.execute(
-                        "INSERT INTO trip_review_refs VALUES (?,?,?,?)",
+                        "INSERT INTO trip_review_refs (ref_value, ref_kind, trip_id, created_at) VALUES (?,?,?,?)",
                         (action.referral_ref, "referral_ref", trip_id, now),
                     )
             except sqlite3.IntegrityError as exc:

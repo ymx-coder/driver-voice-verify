@@ -101,7 +101,7 @@ def test_28_settings_pipeline_mismatch_rejected(tmp_path: Path) -> None:
         create_app(settings=cfg_outer, pipeline=pipe)
     # 构造后改写字段绕过生产检查同样被复核拦截
     cfg = _prod_settings(store_db_path=tmp_path / "b.sqlite3")
-    cfg.api_auth_token = "short"  # type: ignore[assignment]
+    object.__setattr__(cfg, "api_auth_token", "short")  # 绕过赋值校验
     with pytest.raises(ValueError, match="API_AUTH_TOKEN"):
         create_app(settings=cfg)
 
@@ -632,9 +632,8 @@ def test_51_invalid_log_level_and_app_isolation() -> None:
     with pytest.raises(ValueError, match="非法日志级别"):
         setup_logging("VERBOSE")
     package = logging.getLogger("driver_voice_verify")
-    before = package.level
     first = setup_logging("ERROR", name="driver_voice_verify.app.test-first")
     second = setup_logging("DEBUG", name="driver_voice_verify.app.test-second")
     assert first.level == logging.ERROR  # 第二个 app 不改第一个
     assert second.level == logging.DEBUG
-    assert package.level == before
+    assert package.level == logging.DEBUG  # 基 logger 跟随配置，模块 INFO 不被吞

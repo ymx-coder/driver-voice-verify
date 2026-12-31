@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import platform
 import sys
@@ -90,20 +91,47 @@ def load_plan(folder: Path) -> tuple[dict[str, Path], list[tuple[str, Path]], di
     return refs, [item for pair in zip(*batches, strict=True) for item in pair], names
 
 
+_MANIFEST_CACHE: dict[Path, tuple[int, int, object]] = {}
+
+
+def _manifest_cache(folder: Path) -> object:
+    path = folder / "speech_manifest.json"
+    stat = path.stat()
+    key = path.resolve()
+    cached = _MANIFEST_CACHE.get(key)
+    if cached is None or cached[:2] != (stat.st_mtime_ns, stat.st_size):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        _MANIFEST_CACHE[key] = (stat.st_mtime_ns, stat.st_size, data)
+        return data
+    return cached[2]
+
+
 def sample_composition(folder: Path) -> dict[str, Any]:
     """汇总延迟样本的截断/补静音构成；旧清单缺字段时按 original_seconds 推导并标注。"""
-    manifest = json.loads((folder / "speech_manifest.json").read_text(encoding="utf-8"))
+    manifest = _manifest_cache(folder)
     rows = [r for r in manifest if isinstance(r, dict) and r.get("purpose") == "benchmark"]
     truncated = padded = 0
     silence_seconds: list[float] = []
     derived = False
+    def _seconds(value: object, default: float) -> float:
+        if value is None:
+            return default
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError("manifest 秒数字段必须为数值。")
+        result = float(value)
+        if not math.isfinite(result) or result < 0:
+            raise ValueError("manifest 秒数字段必须为有限非负数值。")
+        return result
+
     for row in rows:
         if "truncated" in row:
-            truncated += int(bool(row["truncated"]))
-            pad = float(row.get("padded_silence_seconds") or 0.0)
+            if not isinstance(row["truncated"], bool):
+                raise ValueError("manifest truncated 必须为布尔值。")
+            truncated += int(row["truncated"])
+            pad = _seconds(row.get("padded_silence_seconds"), 0.0)
         else:
             derived = True
-            original = float(row.get("original_seconds") or SECONDS)
+            original = _seconds(row.get("original_seconds"), SECONDS)
             truncated += int(original > SECONDS)
             pad = max(0.0, SECONDS - original)
         padded += int(pad > 0)
@@ -219,11 +247,11 @@ def run(wav_dir: Path, output_dir: Path, threads: int) -> None:
             review_llm=MockReviewLLMClient(),
             use_calibrated_thresholds=False,
         )
+        if (pipeline.vad.mode, pipeline.campp.mode) != ("silero_onnx", "campp_onnx"):
+            raise RuntimeError("必须加载 Silero VAD 和 CAM++ 的 ONNX 权重。")
         for target, path in refs.items():
             pipeline.enroll_driver_from_bytes(target, [(path.name, path.read_bytes())])
         metrics = measure(pipeline, cases)
-        if (pipeline.vad.mode, pipeline.campp.mode) != ("silero_onnx", "campp_onnx"):
-            raise RuntimeError("必须加载 Silero VAD 和 CAM++ 的 ONNX 权重。")
         metrics.update(
             {
                 "timestamp_utc": datetime.now(UTC).isoformat(),

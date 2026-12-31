@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import math
 import time
 from pathlib import Path
@@ -31,10 +32,12 @@ from driver_voice_verify.config import Settings
 from driver_voice_verify.exceptions import (
     AudioValidationError,
     DriverNotEnrolledError,
+    EncoderMismatchError,
     ModelLoadError,
 )
 from driver_voice_verify.models import TinyAudioCNN
 from driver_voice_verify.schemas import (
+    MAX_AI_NOTE_LENGTH,
     DecisionLabel,
     EnrollDriverResponse,
     RecordingVerificationResponse,
@@ -93,10 +96,10 @@ class DriverVoiceVerificationPipeline:
             if not ckpt.is_file():
                 raise ModelLoadError("TinyAudioCNN 权重缺失，请先训练或指定过滤模型。")
             # 先哈希后加载并包装错误：裸异常不冒泡，哈希对应实际加载的字节。
-            with ckpt.open("rb") as stream:
-                self.filter_checkpoint_sha256 = hashlib.file_digest(stream, "sha256").hexdigest()
+            raw_ckpt = ckpt.read_bytes()
+            self.filter_checkpoint_sha256 = hashlib.sha256(raw_ckpt).hexdigest()
             try:
-                state = torch.load(ckpt, map_location="cpu", weights_only=True)
+                state = torch.load(io.BytesIO(raw_ckpt), map_location="cpu", weights_only=True)
             except Exception as exc:
                 raise ModelLoadError(f"TinyAudioCNN 权重加载失败，请检查 {ckpt.name}。") from exc
             _validate_state_dict_sanity(state, source_name=ckpt.name)
@@ -116,16 +119,7 @@ class DriverVoiceVerificationPipeline:
     @staticmethod
     def _check_filter_model_sanity(model: TinyAudioCNN) -> None:
         """启动期权重健全性检查：NaN/全零权重健康检查能过、每请求才抛的问题在此拦截。"""
-        floating_total = 0
-        floating_nonzero = 0
-        for name, tensor in model.state_dict().items():
-            if tensor.is_floating_point():
-                floating_total += tensor.numel()
-                if not torch.isfinite(tensor).all():
-                    raise ModelLoadError(f"播报过滤模型权重 {name} 包含 NaN/Inf。")
-                floating_nonzero += int(torch.count_nonzero(tensor).item())
-        if floating_total == 0 or floating_nonzero == 0:
-            raise ModelLoadError("播报过滤模型浮点权重全为零，疑似损坏或未训练占位模型。")
+        _validate_state_dict_sanity(model.state_dict(), source_name="播报过滤模型")
 
     def _primary_encoder_id(self) -> str:
         return str(getattr(self.campp, "primary_encoder_id", self.campp.encoder_id))
@@ -153,7 +147,7 @@ class DriverVoiceVerificationPipeline:
         encoder_id = self._primary_encoder_id()
         try:
             entry = self.store.get_template(driver_id, encoder_id=encoder_id)
-        except AudioValidationError as exc:
+        except EncoderMismatchError as exc:
             raise ModelLoadError(
                 f"司机 {driver_id} 的注册模板与当前主声纹编码器不匹配"
                 "（可能为远程服务降级期间以备用编码器注册）。模板不可跨坐标系沿用，"
@@ -233,9 +227,9 @@ class DriverVoiceVerificationPipeline:
         used_campp_mode = self.campp.mode
         for raw_wav in waveforms:
             wav = self._validate_waveform(raw_wav, min_samples=min_samples, sample_rate=sample_rate)
-            if np.std(wav) < 1e-5:
-                raise AudioValidationError("注册音频缺少有效语音或能量过低。")
             evidence, _, _ = self._evidence_window(wav, 0.0, len(wav) / self.settings.sample_rate)
+            if np.std(evidence) < 1e-5:
+                raise AudioValidationError("注册音频证据窗口缺少有效语音或能量过低。")
             vec, mode, enc_id = self.campp.extract_waveform_with_meta(
                 evidence,
                 sample_rate=self.settings.sample_rate,
@@ -298,6 +292,13 @@ class DriverVoiceVerificationPipeline:
     ) -> SegmentVerificationResult:
         """对单个非重叠语音片段执行：Log-Mel -> TinyAudioCNN 过滤 -> CAM++ 核验 -> 双阈值决策。"""
         wav = self._validate_waveform(waveform, sample_rate=sample_rate)
+        actual_end = start_sec + len(wav) / self.settings.sample_rate
+        if not math.isfinite(start_sec) or start_sec < 0:
+            raise AudioValidationError("start_sec 无效。")
+        if end_sec is not None and (
+            not math.isfinite(end_sec) or end_sec <= start_sec or abs(end_sec - actual_end) > 0.05
+        ):
+            raise AudioValidationError("end_sec 与波形实际时长不一致。")
         template_vec, _, expected_encoder_id = self._template(driver_id)
         result, _, _ = self._verify_window(
             driver_id=driver_id,
@@ -386,6 +387,7 @@ class DriverVoiceVerificationPipeline:
                     "FALLBACK_SCORE: 本次分数由降级备用编码器产生，未套用主编码器"
                     f"校准阈值，须人工复核。{review_note}"
                 )
+            review_note = (review_note or "")[:MAX_AI_NOTE_LENGTH]
             if persist_ticket:
                 ticket = self.store.create_review_ticket(
                     driver_id=driver_id,
@@ -474,6 +476,16 @@ class DriverVoiceVerificationPipeline:
         """文件与 HTTP 入口共享切分和推理；所有窗口完整推理后再单事务原子写入复核工单。"""
         wav = self._validate_waveform(waveform)
         sample_rate = self.settings.sample_rate
+        duration_sec = len(wav) / sample_rate
+        for ov in overlaps:
+            if (
+                not math.isfinite(ov.start_sec)
+                or not math.isfinite(ov.end_sec)
+                or ov.start_sec < 0
+                or ov.end_sec <= ov.start_sec
+                or ov.end_sec > duration_sec + 0.05
+            ):
+                raise AudioValidationError("多人重叠区间超出录音实际时长或无效。")
         # 请求开始时快照各适配器模式；汇总只用本次请求实际观测值，
         # 不在事后读共享可变状态，避免并发请求张冠李戴。
         vad_mode_snapshot = self.vad.mode
@@ -628,10 +640,26 @@ class DriverVoiceVerificationPipeline:
             create_review_ticket=create_review_ticket,
         )
         if recording.segments:
+            priority = {
+                "ACCEPT_MATCH": 3,
+                "MANUAL_REVIEW": 2,
+                "REJECT_MISMATCH": 1,
+                "FILTERED_NON_TARGET": 0,
+            }
             chosen = max(
                 recording.segments,
-                key=lambda r: r.cosine_similarity if r.cosine_similarity is not None else -2.0,
+                key=lambda r: (
+                    priority.get(r.decision, 0),
+                    r.cosine_similarity if r.cosine_similarity is not None else -2.0,
+                ),
             )
+            ticket_ids = [
+                r.review_ticket_id for r in recording.segments if r.review_ticket_id
+            ]
+            if len(ticket_ids) > 1:
+                chosen.review_note = (
+                    f"{chosen.review_note or ''} 本录音共建复核工单: {', '.join(ticket_ids)}。"
+                )[:MAX_AI_NOTE_LENGTH]
         else:
             chosen = SegmentVerificationResult(
                 driver_id=driver_id,

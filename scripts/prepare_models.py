@@ -91,8 +91,8 @@ def prepare(directory: Path, *, check_only: bool) -> None:
 
 def write_profile(directory: Path, env_file: Path, runtime_dir: Path | None = None) -> None:
     """只新建配置文件，保留用户已有的环境参数。"""
-    folder = directory.resolve().as_posix()
-    runtime = runtime_dir.resolve().as_posix() if runtime_dir else "data"
+    folder = str(directory.resolve()).replace("\\", "\\\\")
+    runtime = str(runtime_dir.resolve()).replace("\\", "\\\\") if runtime_dir else "data"
     if any(ch in folder + runtime for ch in ('"', "\r", "\n", "$")):
         raise ValueError("请使用不含引号、换行和美元符号的目录。")
     profile = (

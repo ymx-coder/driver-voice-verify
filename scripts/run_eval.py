@@ -127,6 +127,28 @@ def _input_fingerprints(settings: Any, ckpt: Path) -> dict[str, str]:
         value = getattr(settings, attr, "")
         if value:
             candidates.append(Path(value))
+            # ONNX external data 权重文件一并指纹。
+            try:
+                from driver_voice_verify.adapters.camplusplus import _external_data_files
+
+                candidates.extend(_external_data_files(Path(value)))
+            except Exception:
+                pass
+    for attr in ("campp_checkpoint_path", "local_campp_checkpoint_path"):
+        value = getattr(settings, attr, "")
+        if value:
+            candidates.append(Path(value))
+    candidates.append(settings.checkpoints_dir / "campp_local_192.pt")
+    manifest_path = settings.data_dir / "sample_wavs_manifest.json"
+    if manifest_path.is_file():
+        try:
+            manifest_data = json.loads(manifest_path.read_text(encoding="utf-8"))
+            for key in ("benchmark_3s_wavs", "mixed_vad_eval_trips"):
+                for item in manifest_data.get(key, []):
+                    if isinstance(item, dict) and isinstance(item.get("path"), str):
+                        candidates.append(settings.data_dir / item["path"].replace("\\", "/"))
+        except (ValueError, OSError):
+            pass
     fingerprints: dict[str, str] = {}
     for path in candidates:
         if Path(path).is_file():
@@ -150,7 +172,23 @@ def _git_commit() -> str | None:
     except Exception:
         return None
     commit = proc.stdout.strip()
-    return commit if proc.returncode == 0 and commit else None
+    if proc.returncode != 0 or not commit:
+        return None
+    try:
+        status = subprocess.run(
+            ["git", "status", "--porcelain"],
+            cwd=PROJECT_ROOT, capture_output=True, text=True, timeout=10, check=False,
+        )
+        diff = subprocess.run(
+            ["git", "diff", "HEAD"],
+            cwd=PROJECT_ROOT, capture_output=True, timeout=30, check=False,
+        )
+        dirty = hashlib.sha256(
+            status.stdout.encode() + diff.stdout
+        ).hexdigest()[:16]
+        return f"{commit}+dirty.{dirty}" if status.stdout.strip() else commit
+    except Exception:
+        return commit
 
 
 def _evidence_overlap(manifest: dict[str, Any], segments: list) -> dict[str, Any]:
@@ -198,6 +236,12 @@ def run_all_evaluations(
     started = datetime.now(UTC)
     output = output_dir or (settings.reports_dir / started.strftime("run-%Y%m%dT%H%M%S%fZ"))
     output.mkdir(parents=True, exist_ok=True)
+    try:
+        lock_fd = os.open(output / ".eval.lock", os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    except FileExistsError as exc:
+        raise FileExistsError(f"{output} 已有评测在运行或未清理，请换用新目录。") from exc
+    os.write(lock_fd, str(os.getpid()).encode())
+    os.close(lock_fd)
     threshold_file = output / "calibration_thresholds.json"
     if any(
         (output / name).exists() for name in ("metrics.json", "eval_report.md", threshold_file.name)
@@ -224,8 +268,8 @@ def run_all_evaluations(
     filter_model.eval()
     vad = create_vad_adapter(settings)
     campp = create_campp_adapter(settings)
-    adapters = (vad.mode, campp.mode)
-    pretrained = adapters == ("silero_onnx", "campp_onnx")
+    adapters = (vad.mode, campp.mode, campp.encoder_id)
+    pretrained = adapters[:2] == ("silero_onnx", "campp_onnx")
     if require_pretrained and not pretrained:
         raise RuntimeError(f"严格模式要求 Silero VAD 和 CAM++ ONNX，实际适配器为 {adapters}")
     if any("fallback" in name for name in adapters) or campp.encoder_id.endswith(":untrained"):
@@ -266,7 +310,7 @@ def run_all_evaluations(
         latency = benchmark_3s_cpu_latency(
             pipeline, manifest["benchmark_3s_wavs"], skip_cli=skip_cli
         )
-    if (vad.mode, campp.mode) != adapters:
+    if (vad.mode, campp.mode, campp.encoder_id) != adapters:
         raise RuntimeError("评测期间模型发生降级，结果已作废。")
 
     corpus = corpus_info(settings.data_dir, segments)

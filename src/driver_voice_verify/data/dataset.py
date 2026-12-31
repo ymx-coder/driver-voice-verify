@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 import torch
-from torch.utils.data import Dataset, WeightedRandomSampler, get_worker_info
+from torch.utils.data import Dataset, WeightedRandomSampler
 
 from driver_voice_verify.audio.features import spec_augment
 
@@ -34,7 +34,12 @@ def _validate_features_labels(
         raise ValueError(f"{label_name} 只能取 {sorted(allowed)}，实际含 {extra}。")
     if allowed is None and int(targets.min()) < 0:
         raise ValueError(f"{label_name} 不得为负数。")
-    return feats.astype(np.float32), targets
+    # 分块校验有限值与 float32 溢出，不把 memmap 全量物化。
+    for start in range(0, len(feats), 256):
+        block = np.asarray(feats[start : start + 256], dtype=np.float64)
+        if not np.isfinite(block).all() or np.any(np.abs(block) > np.finfo(np.float32).max):
+            raise ValueError("features 含非有限值或超出 float32 范围。")
+    return feats, targets
 
 
 def _validate_label_array(labels: np.ndarray, *, label_name: str) -> np.ndarray:
@@ -46,32 +51,29 @@ def _validate_label_array(labels: np.ndarray, *, label_name: str) -> np.ndarray:
     if np.issubdtype(raw.dtype, np.floating):
         if not np.isfinite(raw).all() or not np.all(raw == np.floor(raw)):
             raise ValueError(f"{label_name} 含非整数浮点值，拒绝静默截断。")
+        if raw.size and (float(raw.max()) > 2**63 - 1 or float(raw.min()) < -(2**63)):
+            raise ValueError(f"{label_name} 超出 int64 范围。")
     elif not np.issubdtype(raw.dtype, np.integer):
         raise ValueError(f"{label_name} 必须为整数类型，实际为 {raw.dtype}。")
     return raw.astype(np.int64)
 
 
 class _AugmentMixin:
-    """每次取样派生独立 Generator，避免多 worker 共用同一随机序列。"""
+    """增强随机性由 (seed, epoch, index) 决定，与调用顺序/worker 无关。"""
 
     _seed: int
     _augment: bool
-    _call_counter: int
+    _epoch: int = 0
 
-    def _next_generator(self) -> torch.Generator:
-        worker = get_worker_info()
-        worker_id = worker.id if worker is not None else 0
-        # worker 种子由 DataLoader 按 base_seed+worker_id 派生；再叠加本 worker
-        # 内的调用计数，使不同 worker 取到的增强掩码互不相同，
-        # 同时 num_workers=0 时序列仍由 seed 完全决定、可复现。
-        worker_seed = int(worker.seed) if worker is not None else 0
+    def set_epoch(self, epoch: int) -> None:
+        self._epoch = int(epoch)
+
+    def _generator_for(self, index: int) -> torch.Generator:
         derived = (
             (self._seed * 1_000_003)
-            ^ (worker_seed & 0x7FFF_FFFF)
-            ^ (worker_id * 97_531)
-            ^ ((self._call_counter * 2_654_435_761) & 0x7FFF_FFFF)
+            ^ ((self._epoch * 97_531) & 0x7FFF_FFFF)
+            ^ ((index * 2_654_435_761) & 0x7FFF_FFFF)
         ) % (2**63)
-        self._call_counter += 1
         return torch.Generator().manual_seed(int(derived))
 
     @staticmethod
@@ -102,16 +104,16 @@ class LogMelFilterDataset(_AugmentMixin, Dataset[tuple[torch.Tensor, torch.Tenso
         )
         self._augment = augment
         self._seed = int(seed)
-        self._call_counter = 0
+        self._epoch = 0
 
     def __len__(self) -> int:
         return len(self._labels)
 
     def __getitem__(self, index: int) -> tuple[torch.Tensor, torch.Tensor]:
         idx = self._check_index(index, len(self._labels))
-        spec = torch.from_numpy(self._features[idx]).unsqueeze(0)  # (1, n_mels, T)
+        spec = torch.from_numpy(np.array(self._features[idx], dtype=np.float32)).unsqueeze(0)
         if self._augment:
-            spec = spec_augment(spec, generator=self._next_generator())
+            spec = spec_augment(spec, generator=self._generator_for(idx))
         label = torch.tensor(self._labels[idx], dtype=torch.long)
         return spec, label
 
@@ -132,14 +134,14 @@ class SpeakerLogMelDataset(_AugmentMixin, Dataset[tuple[torch.Tensor, torch.Tens
         )
         self._augment = augment
         self._seed = int(seed)
-        self._call_counter = 0
+        self._epoch = 0
 
     def __len__(self) -> int:
         return len(self._targets)
 
     def __getitem__(self, index: int) -> tuple[torch.Tensor, torch.Tensor]:
         idx = self._check_index(index, len(self._targets))
-        spec = torch.from_numpy(self._features[idx]).unsqueeze(0)
+        spec = torch.from_numpy(np.array(self._features[idx], dtype=np.float32)).unsqueeze(0)
         if self._augment:
             spec = spec_augment(
                 spec,
@@ -148,7 +150,7 @@ class SpeakerLogMelDataset(_AugmentMixin, Dataset[tuple[torch.Tensor, torch.Tens
                 num_time_masks=2,
                 time_mask_param=14,
                 noise_std=0.04,
-                generator=self._next_generator(),
+                generator=self._generator_for(idx),
             )
         return spec, torch.tensor(self._targets[idx], dtype=torch.long)
 
@@ -162,8 +164,8 @@ def build_balanced_sampler(labels: np.ndarray, *, seed: int = 42) -> WeightedRan
         raise ValueError("labels 不得为负数。")
     if len(np.unique(arr)) < 2:
         raise ValueError("类别均衡采样至少需要两个类别。")
-    class_counts = np.bincount(arr)
-    if (class_counts == 0).any():
+    classes, class_counts = np.unique(arr, return_counts=True)
+    if not np.array_equal(classes, np.arange(len(classes))):
         raise ValueError("labels 类别编号不得有空缺（存在零样本类别）。")
     class_weights = 1.0 / class_counts.astype(np.float64)
     sample_weights = class_weights[arr]

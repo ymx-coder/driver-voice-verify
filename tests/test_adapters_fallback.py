@@ -27,7 +27,8 @@ def test_vad_campp_and_review_llm_graceful_fallback(tmp_path: Path) -> None:
 
     local_cam = LocalCAMPlusPlusMockAdapter(checkpoint_path=None)
     onnx_cam = OnnxCAMPlusPlusAdapter(missing, fallback=local_cam)
-    assert onnx_cam.mode == "local_mock_fallback"
+    assert onnx_cam.mode == "local_mock"  # 显式备用初始化以本地坐标系正式运行，可注册
+    assert onnx_cam.initialized_via_fallback is True
     mel = np.random.default_rng(0).normal(0.0, 1.0, size=(64, 149)).astype(np.float32)
     vec1 = onnx_cam.extract_embedding(mel)
     assert vec1.shape == (192,)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import math
 import os
@@ -66,15 +67,31 @@ def load_manifest(
     data_dir: Path, segments: list[SegmentMetadata]
 ) -> dict[str, list[dict[str, Any]]]:
     """校验 WAV 完整性与测试集标注一致性，兼容旧清单中的 Windows 路径。"""
-    manifest = json.loads((data_dir / "sample_wavs_manifest.json").read_text(encoding="utf-8"))
+    manifest = copy.deepcopy(
+        json.loads((data_dir / "sample_wavs_manifest.json").read_text(encoding="utf-8"))
+    )
+    if not isinstance(manifest, dict):
+        raise ValueError("manifest 顶层必须为对象。")
     test = {s.segment_id: s for s in segments if s.split == "test"}
     role_by_id = {s.speaker_id: s.speaker_role for s in test.values()}
     benchmark, trips = manifest["benchmark_3s_wavs"], manifest["mixed_vad_eval_trips"]
     if not benchmark or not trips:
         raise ValueError("缺少延迟样本或多段录音。")
     paths: set[Path] = set()
+    seen_segment_ids: set[object] = set()
     for item in benchmark + trips:
-        path = (data_dir / item["path"].replace("\\", "/")).resolve()
+        seg_id = item.get("segment_id")
+        if seg_id is not None:
+            if seg_id in seen_segment_ids:
+                raise ValueError(f"manifest segment_id 重复: {seg_id}")
+            seen_segment_ids.add(seg_id)
+        raw_path = item["path"]
+        if isinstance(raw_path, Path):
+            path = raw_path.resolve()
+        elif isinstance(raw_path, str):
+            path = (data_dir / raw_path.replace("\\", "/")).resolve()
+        else:
+            raise ValueError("manifest path 必须为字符串。")
         if path in paths or not path.is_relative_to(data_dir.resolve()) or not path.is_file():
             raise ValueError(f"WAV 样本文件无效或重复 {path.name}")
         paths.add(path)
@@ -96,6 +113,7 @@ def load_manifest(
         if not isinstance(gt_events, list) or not gt_events:
             raise ValueError("多段录音缺少有效的 ground_truth_intervals 列表。")
         prev_start: float | None = None
+        prev_end: float | None = None
         for event in gt_events:
             role = event.get("speaker_role")
             if role not in _VALID_ROLES:
@@ -119,7 +137,10 @@ def load_manifest(
                 )
             if prev_start is not None and start_sec < prev_start:
                 raise ValueError("ground_truth_intervals 必须按开始时间升序排列。")
+            if prev_end is not None and start_sec < prev_end:
+                raise ValueError("ground_truth_intervals 事件不得重叠。")
             prev_start = float(start_sec)
+            prev_end = float(end_sec)
             # 字段契约统一：缺失时按角色补齐，存在时必须是 0/1 整数且与角色一致，
             # 避免评测阶段直接取键 KeyError 或字符串/布尔值被静默接受。
             expected_natural = int(role != "nav_tts")
@@ -247,12 +268,17 @@ def eval_end_to_end_vad_trips(
         "navigation_accepts": 0,
         "any_match_trips_attributed": 0,
         "unattributed_accept_windows": 0,
+        "low_coverage_accept_windows": 0,
+        "ambiguous_accept_windows": 0,
         "trips_with_unattributed_accept": 0,
     }
     for trip in trips:
         path: Path = trip["path"]
         response = pipeline.verify_recording_bytes(
-            driver_id=trip["target_driver_id"], raw_bytes=path.read_bytes(), filename=path.name
+            driver_id=trip["target_driver_id"],
+            raw_bytes=path.read_bytes(),
+            filename=path.name,
+            create_review_ticket=False,
         )
         counts["any_match_trips"] += int(response.overall_decision == "ACCEPT_MATCH")
         driver_present = driver_hit = passenger_hit = False
@@ -261,19 +287,29 @@ def eval_end_to_end_vad_trips(
         gt_events = trip["ground_truth_intervals"]
         # 阶段 1：先将每个预测窗口唯一归属给交叠占比超过 50% 的主交叠真值事件，防止跨多人窗口重复计数
         assigned_windows: list[list[Any]] = [[] for _ in gt_events]
+        ambiguous_ids: set[int] = set()
         for seg in response.segments:
+            if seg.cosine_similarity is None and seg.decision == "MANUAL_REVIEW":
+                continue  # 无窗 manual 不参与事件归因
             seg_dur = seg.end_sec - seg.start_sec
             if seg_dur <= 0:
                 continue
-            best_idx: int | None = None
-            best_shared = 0.0
-            for idx, event in enumerate(gt_events):
-                shared = min(event["end_sec"], seg.end_sec) - max(event["start_sec"], seg.start_sec)
-                if shared > best_shared:
-                    best_shared = shared
-                    best_idx = idx
-            if best_idx is not None and best_shared > 0.5 * seg_dur:
-                assigned_windows[best_idx].append(seg)
+            shares = [
+                min(event["end_sec"], seg.end_sec) - max(event["start_sec"], seg.start_sec)
+                for event in gt_events
+            ]
+            best_shared = max(shares, default=0.0)
+            winners = [i for i, s in enumerate(shares) if s == best_shared and s > 0]
+            if len(winners) > 1:
+                ambiguous_ids.add(id(seg))
+                continue
+            if winners and best_shared > 0.5 * seg_dur:
+                assigned_windows[winners[0]].append(seg)
+        counts["ambiguous_accept_windows"] += sum(
+            1
+            for s in response.segments
+            if s.decision == "ACCEPT_MATCH" and id(s) in ambiguous_ids
+        )
         # 未归因接受窗口：交叠 ≤50%（静音/跨事件/异司机碎片）却被 ACCEPT，
         # 不得冒充事件级命中；单独计数并与归因命中率分开报告。
         assigned_ids = {id(s) for windows in assigned_windows for s in windows}
@@ -297,6 +333,12 @@ def eval_end_to_end_vad_trips(
             ]
             covered = _union_length(clamped)
             matches = candidates if (ev_dur > 0 and covered >= 0.45 * ev_dur) else []
+            if not matches and candidates:
+                low_accepts = [s for s in candidates if s.decision == "ACCEPT_MATCH"]
+                counts["low_coverage_accept_windows"] += len(low_accepts)
+                counts["unattributed_accept_windows"] += len(low_accepts)
+                if low_accepts:
+                    counts["trips_with_unattributed_accept"] += 1
 
             passed = any(s.passed_broadcast_filter for s in matches)
             counts["detected"] += int(bool(matches))

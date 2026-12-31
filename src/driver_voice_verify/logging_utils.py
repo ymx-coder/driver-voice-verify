@@ -8,14 +8,14 @@ import re
 _VALID_LEVELS = {"DEBUG", "INFO", "WARNING", "WARN", "ERROR", "CRITICAL", "FATAL"}
 
 _PATTERNS = [
-    re.compile(r"(?i)(authorization\s*[:=]\s*)(?:bearer|basic|token)?\s*[A-Za-z0-9._~+/=-]{4,}"),
-    re.compile(r"(?i)\b(bearer|basic|token)\s+[A-Za-z0-9._~+/=-]{4,}"),
+    re.compile(r"(?i)(authorization\s*[:=]\s*)(?:bearer|basic|token)?\s*[^\s\"',}]{4,}"),
+    re.compile(r"(?i)\b(bearer|basic|token)\s+[^\s\"',}]{4,}"),
     re.compile(r"(?i)([a-z][a-z0-9+.-]*://[^/\s:@]+:)[^/\s@]+(@)"),
     re.compile(
         r"(?i)([\"']?(?:api[_-]?key|access[_-]?token|auth[_-]?token|token|password|passwd|"
         r"secret|encryption[_-]?key)[\"']?\s*[:=]\s*[\"']?)[^\"'\s,&}]+"
     ),
-    re.compile(r"sk-[A-Za-z0-9_\-]{8,}"),
+    re.compile(r"sk-[^\s\"',}]{8,}"),
 ]
 
 
@@ -66,8 +66,8 @@ def setup_logging(level: str = "INFO", name: str | None = None) -> logging.Logge
     base = logging.getLogger("driver_voice_verify")
     base.propagate = False
     _ensure_redacting_handler(base)
+    base.setLevel(normalized)
     if name is None:
-        base.setLevel(normalized)
         return base
     child = logging.getLogger(name)
     child.setLevel(normalized)
