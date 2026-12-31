@@ -245,12 +245,28 @@ def run(wav_dir: Path, output_dir: Path, threads: int) -> None:
                 ).hexdigest(),
             }
         )
-    output_dir.mkdir(parents=True, exist_ok=True)
-    (output_dir / "metrics.json").write_text(
-        json.dumps(metrics, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8"
-    )
     summary = report(metrics)
-    (output_dir / "eval_report.md").write_text(summary, encoding="utf-8")
+    output_dir.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=output_dir.parent, prefix=".speech_report_") as tmp:
+        stage = Path(tmp) / "report"
+        stage.mkdir()
+        (stage / "metrics.json").write_text(
+            json.dumps(metrics, ensure_ascii=False, indent=2, allow_nan=False) + "\n",
+            encoding="utf-8",
+        )
+        (stage / "eval_report.md").write_text(summary, encoding="utf-8")
+        # Rename the complete report directory. A nonempty destination must never be replaced.
+        existed = output_dir.exists()
+        if existed:
+            if any(output_dir.iterdir()):
+                raise FileExistsError("输出目录非空，请指定新的报告目录。")
+            output_dir.rmdir()
+        try:
+            stage.rename(output_dir)
+        except BaseException:
+            if existed and not output_dir.exists():
+                output_dir.mkdir()
+            raise
     print(summary)
 
 
