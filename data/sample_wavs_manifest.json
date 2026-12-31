@@ -1,0 +1,1307 @@
+{
+  "audio_root": "D:\\workspace\\driver-voice\\public_audio_clips",
+  "benchmark_3s_wavs": [
+    {
+      "segment_id": "SEG-04978",
+      "speaker_id": "AISHELL_S0764",
+      "speaker_role": "driver",
+      "path": "sample_wavs/bench_3s_001.wav"
+    },
+    {
+      "segment_id": "SEG-04979",
+      "speaker_id": "AISHELL_S0764",
+      "speaker_role": "driver",
+      "path": "sample_wavs/bench_3s_002.wav"
+    },
+    {
+      "segment_id": "SEG-04980",
+      "speaker_id": "AISHELL_S0764",
+      "speaker_role": "driver",
+      "path": "sample_wavs/bench_3s_003.wav"
+    },
+    {
+      "segment_id": "SEG-04981",
+      "speaker_id": "AISHELL_S0764",
+      "speaker_role": "driver",
+      "path": "sample_wavs/bench_3s_004.wav"
+    },
+    {
+      "segment_id": "SEG-04982",
+      "speaker_id": "AISHELL_S0764",
+      "speaker_role": "driver",
+      "path": "sample_wavs/bench_3s_005.wav"
+    },
+    {
+      "segment_id": "SEG-04983",
+      "speaker_id": "AISHELL_S0764",
+      "speaker_role": "driver",
+      "path": "sample_wavs/bench_3s_006.wav"
+    },
+    {
+      "segment_id": "SEG-04984",
+      "speaker_id": "AISHELL_S0764",
+      "speaker_role": "driver",
+      "path": "sample_wavs/bench_3s_007.wav"
+    },
+    {
+      "segment_id": "SEG-04985",
+      "speaker_id": "AISHELL_S0764",
+      "speaker_role": "driver",
+      "path": "sample_wavs/bench_3s_008.wav"
+    },
+    {
+      "segment_id": "SEG-04986",
+      "speaker_id": "AISHELL_S0764",
+      "speaker_role": "driver",
+      "path": "sample_wavs/bench_3s_009.wav"
+    },
+    {
+      "segment_id": "SEG-04987",
+      "speaker_id": "AISHELL_S0764",
+      "speaker_role": "driver",
+      "path": "sample_wavs/bench_3s_010.wav"
+    },
+    {
+      "segment_id": "SEG-04988",
+      "speaker_id": "AISHELL_S0764",
+      "speaker_role": "driver",
+      "path": "sample_wavs/bench_3s_011.wav"
+    },
+    {
+      "segment_id": "SEG-04989",
+      "speaker_id": "AISHELL_S0764",
+      "speaker_role": "driver",
+      "path": "sample_wavs/bench_3s_012.wav"
+    },
+    {
+      "segment_id": "SEG-04990",
+      "speaker_id": "AISHELL_S0764",
+      "speaker_role": "driver",
+      "path": "sample_wavs/bench_3s_013.wav"
+    },
+    {
+      "segment_id": "SEG-04991",
+      "speaker_id": "AISHELL_S0764",
+      "speaker_role": "driver",
+      "path": "sample_wavs/bench_3s_014.wav"
+    },
+    {
+      "segment_id": "SEG-04992",
+      "speaker_id": "AISHELL_S0764",
+      "speaker_role": "driver",
+      "path": "sample_wavs/bench_3s_015.wav"
+    },
+    {
+      "segment_id": "SEG-04993",
+      "speaker_id": "AISHELL_S0764",
+      "speaker_role": "driver",
+      "path": "sample_wavs/bench_3s_016.wav"
+    },
+    {
+      "segment_id": "SEG-04994",
+      "speaker_id": "AISHELL_S0764",
+      "speaker_role": "driver",
+      "path": "sample_wavs/bench_3s_017.wav"
+    },
+    {
+      "segment_id": "SEG-04995",
+      "speaker_id": "AISHELL_S0764",
+      "speaker_role": "driver",
+      "path": "sample_wavs/bench_3s_018.wav"
+    },
+    {
+      "segment_id": "SEG-04996",
+      "speaker_id": "AISHELL_S0764",
+      "speaker_role": "driver",
+      "path": "sample_wavs/bench_3s_019.wav"
+    },
+    {
+      "segment_id": "SEG-04997",
+      "speaker_id": "AISHELL_S0764",
+      "speaker_role": "driver",
+      "path": "sample_wavs/bench_3s_020.wav"
+    },
+    {
+      "segment_id": "SEG-04998",
+      "speaker_id": "AISHELL_S0764",
+      "speaker_role": "driver",
+      "path": "sample_wavs/bench_3s_021.wav"
+    },
+    {
+      "segment_id": "SEG-04999",
+      "speaker_id": "AISHELL_S0764",
+      "speaker_role": "driver",
+      "path": "sample_wavs/bench_3s_022.wav"
+    },
+    {
+      "segment_id": "SEG-05000",
+      "speaker_id": "AISHELL_S0764",
+      "speaker_role": "driver",
+      "path": "sample_wavs/bench_3s_023.wav"
+    },
+    {
+      "segment_id": "SEG-05001",
+      "speaker_id": "AISHELL_S0764",
+      "speaker_role": "driver",
+      "path": "sample_wavs/bench_3s_024.wav"
+    },
+    {
+      "segment_id": "SEG-05002",
+      "speaker_id": "AISHELL_S0764",
+      "speaker_role": "driver",
+      "path": "sample_wavs/bench_3s_025.wav"
+    },
+    {
+      "segment_id": "SEG-05003",
+      "speaker_id": "AISHELL_S0764",
+      "speaker_role": "driver",
+      "path": "sample_wavs/bench_3s_026.wav"
+    },
+    {
+      "segment_id": "SEG-05004",
+      "speaker_id": "AISHELL_S0764",
+      "speaker_role": "driver",
+      "path": "sample_wavs/bench_3s_027.wav"
+    },
+    {
+      "segment_id": "SEG-05005",
+      "speaker_id": "AISHELL_S0764",
+      "speaker_role": "driver",
+      "path": "sample_wavs/bench_3s_028.wav"
+    },
+    {
+      "segment_id": "SEG-05006",
+      "speaker_id": "AISHELL_S0764",
+      "speaker_role": "driver",
+      "path": "sample_wavs/bench_3s_029.wav"
+    },
+    {
+      "segment_id": "SEG-05007",
+      "speaker_id": "AISHELL_S0764",
+      "speaker_role": "driver",
+      "path": "sample_wavs/bench_3s_030.wav"
+    },
+    {
+      "segment_id": "SEG-05008",
+      "speaker_id": "AISHELL_S0764",
+      "speaker_role": "driver",
+      "path": "sample_wavs/bench_3s_031.wav"
+    },
+    {
+      "segment_id": "SEG-05009",
+      "speaker_id": "AISHELL_S0764",
+      "speaker_role": "driver",
+      "path": "sample_wavs/bench_3s_032.wav"
+    },
+    {
+      "segment_id": "SEG-05010",
+      "speaker_id": "AISHELL_S0764",
+      "speaker_role": "driver",
+      "path": "sample_wavs/bench_3s_033.wav"
+    },
+    {
+      "segment_id": "SEG-05011",
+      "speaker_id": "AISHELL_S0764",
+      "speaker_role": "driver",
+      "path": "sample_wavs/bench_3s_034.wav"
+    },
+    {
+      "segment_id": "SEG-05016",
+      "speaker_id": "AISHELL_S0765",
+      "speaker_role": "driver",
+      "path": "sample_wavs/bench_3s_035.wav"
+    },
+    {
+      "segment_id": "SEG-05017",
+      "speaker_id": "AISHELL_S0765",
+      "speaker_role": "driver",
+      "path": "sample_wavs/bench_3s_036.wav"
+    },
+    {
+      "segment_id": "SEG-05018",
+      "speaker_id": "AISHELL_S0765",
+      "speaker_role": "driver",
+      "path": "sample_wavs/bench_3s_037.wav"
+    },
+    {
+      "segment_id": "SEG-05019",
+      "speaker_id": "AISHELL_S0765",
+      "speaker_role": "driver",
+      "path": "sample_wavs/bench_3s_038.wav"
+    },
+    {
+      "segment_id": "SEG-05020",
+      "speaker_id": "AISHELL_S0765",
+      "speaker_role": "driver",
+      "path": "sample_wavs/bench_3s_039.wav"
+    },
+    {
+      "segment_id": "SEG-05021",
+      "speaker_id": "AISHELL_S0765",
+      "speaker_role": "driver",
+      "path": "sample_wavs/bench_3s_040.wav"
+    },
+    {
+      "segment_id": "SEG-05022",
+      "speaker_id": "AISHELL_S0765",
+      "speaker_role": "driver",
+      "path": "sample_wavs/bench_3s_041.wav"
+    },
+    {
+      "segment_id": "SEG-05023",
+      "speaker_id": "AISHELL_S0765",
+      "speaker_role": "driver",
+      "path": "sample_wavs/bench_3s_042.wav"
+    },
+    {
+      "segment_id": "SEG-05024",
+      "speaker_id": "AISHELL_S0765",
+      "speaker_role": "driver",
+      "path": "sample_wavs/bench_3s_043.wav"
+    },
+    {
+      "segment_id": "SEG-05025",
+      "speaker_id": "AISHELL_S0765",
+      "speaker_role": "driver",
+      "path": "sample_wavs/bench_3s_044.wav"
+    },
+    {
+      "segment_id": "SEG-05026",
+      "speaker_id": "AISHELL_S0765",
+      "speaker_role": "driver",
+      "path": "sample_wavs/bench_3s_045.wav"
+    },
+    {
+      "segment_id": "SEG-05027",
+      "speaker_id": "AISHELL_S0765",
+      "speaker_role": "driver",
+      "path": "sample_wavs/bench_3s_046.wav"
+    },
+    {
+      "segment_id": "SEG-05028",
+      "speaker_id": "AISHELL_S0765",
+      "speaker_role": "driver",
+      "path": "sample_wavs/bench_3s_047.wav"
+    },
+    {
+      "segment_id": "SEG-05029",
+      "speaker_id": "AISHELL_S0765",
+      "speaker_role": "driver",
+      "path": "sample_wavs/bench_3s_048.wav"
+    },
+    {
+      "segment_id": "SEG-05030",
+      "speaker_id": "AISHELL_S0765",
+      "speaker_role": "driver",
+      "path": "sample_wavs/bench_3s_049.wav"
+    },
+    {
+      "segment_id": "SEG-05031",
+      "speaker_id": "AISHELL_S0765",
+      "speaker_role": "driver",
+      "path": "sample_wavs/bench_3s_050.wav"
+    },
+    {
+      "segment_id": "SEG-05032",
+      "speaker_id": "AISHELL_S0765",
+      "speaker_role": "driver",
+      "path": "sample_wavs/bench_3s_051.wav"
+    },
+    {
+      "segment_id": "SEG-05033",
+      "speaker_id": "AISHELL_S0765",
+      "speaker_role": "driver",
+      "path": "sample_wavs/bench_3s_052.wav"
+    },
+    {
+      "segment_id": "SEG-05034",
+      "speaker_id": "AISHELL_S0765",
+      "speaker_role": "driver",
+      "path": "sample_wavs/bench_3s_053.wav"
+    },
+    {
+      "segment_id": "SEG-05035",
+      "speaker_id": "AISHELL_S0765",
+      "speaker_role": "driver",
+      "path": "sample_wavs/bench_3s_054.wav"
+    },
+    {
+      "segment_id": "SEG-05036",
+      "speaker_id": "AISHELL_S0765",
+      "speaker_role": "driver",
+      "path": "sample_wavs/bench_3s_055.wav"
+    },
+    {
+      "segment_id": "SEG-05037",
+      "speaker_id": "AISHELL_S0765",
+      "speaker_role": "driver",
+      "path": "sample_wavs/bench_3s_056.wav"
+    },
+    {
+      "segment_id": "SEG-05038",
+      "speaker_id": "AISHELL_S0765",
+      "speaker_role": "driver",
+      "path": "sample_wavs/bench_3s_057.wav"
+    },
+    {
+      "segment_id": "SEG-05039",
+      "speaker_id": "AISHELL_S0765",
+      "speaker_role": "driver",
+      "path": "sample_wavs/bench_3s_058.wav"
+    },
+    {
+      "segment_id": "SEG-05040",
+      "speaker_id": "AISHELL_S0765",
+      "speaker_role": "driver",
+      "path": "sample_wavs/bench_3s_059.wav"
+    },
+    {
+      "segment_id": "SEG-05041",
+      "speaker_id": "AISHELL_S0765",
+      "speaker_role": "driver",
+      "path": "sample_wavs/bench_3s_060.wav"
+    },
+    {
+      "segment_id": "SEG-05320",
+      "speaker_id": "AISHELL_S0903",
+      "speaker_role": "passenger",
+      "path": "sample_wavs/bench_3s_061.wav"
+    },
+    {
+      "segment_id": "SEG-05321",
+      "speaker_id": "AISHELL_S0903",
+      "speaker_role": "passenger",
+      "path": "sample_wavs/bench_3s_062.wav"
+    },
+    {
+      "segment_id": "SEG-05322",
+      "speaker_id": "AISHELL_S0903",
+      "speaker_role": "passenger",
+      "path": "sample_wavs/bench_3s_063.wav"
+    },
+    {
+      "segment_id": "SEG-05323",
+      "speaker_id": "AISHELL_S0903",
+      "speaker_role": "passenger",
+      "path": "sample_wavs/bench_3s_064.wav"
+    },
+    {
+      "segment_id": "SEG-05324",
+      "speaker_id": "AISHELL_S0903",
+      "speaker_role": "passenger",
+      "path": "sample_wavs/bench_3s_065.wav"
+    },
+    {
+      "segment_id": "SEG-05325",
+      "speaker_id": "AISHELL_S0903",
+      "speaker_role": "passenger",
+      "path": "sample_wavs/bench_3s_066.wav"
+    },
+    {
+      "segment_id": "SEG-05326",
+      "speaker_id": "AISHELL_S0903",
+      "speaker_role": "passenger",
+      "path": "sample_wavs/bench_3s_067.wav"
+    },
+    {
+      "segment_id": "SEG-05327",
+      "speaker_id": "AISHELL_S0903",
+      "speaker_role": "passenger",
+      "path": "sample_wavs/bench_3s_068.wav"
+    },
+    {
+      "segment_id": "SEG-05328",
+      "speaker_id": "AISHELL_S0903",
+      "speaker_role": "passenger",
+      "path": "sample_wavs/bench_3s_069.wav"
+    },
+    {
+      "segment_id": "SEG-05329",
+      "speaker_id": "AISHELL_S0903",
+      "speaker_role": "passenger",
+      "path": "sample_wavs/bench_3s_070.wav"
+    },
+    {
+      "segment_id": "SEG-05330",
+      "speaker_id": "AISHELL_S0903",
+      "speaker_role": "passenger",
+      "path": "sample_wavs/bench_3s_071.wav"
+    },
+    {
+      "segment_id": "SEG-05331",
+      "speaker_id": "AISHELL_S0903",
+      "speaker_role": "passenger",
+      "path": "sample_wavs/bench_3s_072.wav"
+    },
+    {
+      "segment_id": "SEG-05332",
+      "speaker_id": "AISHELL_S0903",
+      "speaker_role": "passenger",
+      "path": "sample_wavs/bench_3s_073.wav"
+    },
+    {
+      "segment_id": "SEG-05333",
+      "speaker_id": "AISHELL_S0903",
+      "speaker_role": "passenger",
+      "path": "sample_wavs/bench_3s_074.wav"
+    },
+    {
+      "segment_id": "SEG-05334",
+      "speaker_id": "AISHELL_S0903",
+      "speaker_role": "passenger",
+      "path": "sample_wavs/bench_3s_075.wav"
+    },
+    {
+      "segment_id": "SEG-05335",
+      "speaker_id": "AISHELL_S0903",
+      "speaker_role": "passenger",
+      "path": "sample_wavs/bench_3s_076.wav"
+    },
+    {
+      "segment_id": "SEG-05336",
+      "speaker_id": "AISHELL_S0903",
+      "speaker_role": "passenger",
+      "path": "sample_wavs/bench_3s_077.wav"
+    },
+    {
+      "segment_id": "SEG-05337",
+      "speaker_id": "AISHELL_S0903",
+      "speaker_role": "passenger",
+      "path": "sample_wavs/bench_3s_078.wav"
+    },
+    {
+      "segment_id": "SEG-05338",
+      "speaker_id": "AISHELL_S0903",
+      "speaker_role": "passenger",
+      "path": "sample_wavs/bench_3s_079.wav"
+    },
+    {
+      "segment_id": "SEG-05339",
+      "speaker_id": "AISHELL_S0903",
+      "speaker_role": "passenger",
+      "path": "sample_wavs/bench_3s_080.wav"
+    },
+    {
+      "segment_id": "SEG-05588",
+      "speaker_id": "NAV_zh_CN_YunyangNeural",
+      "speaker_role": "nav_tts",
+      "path": "sample_wavs/bench_3s_081.wav"
+    },
+    {
+      "segment_id": "SEG-05589",
+      "speaker_id": "NAV_zh_TW_HsiaoChenNeural",
+      "speaker_role": "nav_tts",
+      "path": "sample_wavs/bench_3s_082.wav"
+    },
+    {
+      "segment_id": "SEG-05590",
+      "speaker_id": "NAV_zh_HK_HiuMaanNeural",
+      "speaker_role": "nav_tts",
+      "path": "sample_wavs/bench_3s_083.wav"
+    },
+    {
+      "segment_id": "SEG-05591",
+      "speaker_id": "NAV_zh_CN_YunyangNeural",
+      "speaker_role": "nav_tts",
+      "path": "sample_wavs/bench_3s_084.wav"
+    },
+    {
+      "segment_id": "SEG-05592",
+      "speaker_id": "NAV_zh_TW_HsiaoChenNeural",
+      "speaker_role": "nav_tts",
+      "path": "sample_wavs/bench_3s_085.wav"
+    },
+    {
+      "segment_id": "SEG-05593",
+      "speaker_id": "NAV_zh_HK_HiuMaanNeural",
+      "speaker_role": "nav_tts",
+      "path": "sample_wavs/bench_3s_086.wav"
+    },
+    {
+      "segment_id": "SEG-05594",
+      "speaker_id": "NAV_zh_CN_YunyangNeural",
+      "speaker_role": "nav_tts",
+      "path": "sample_wavs/bench_3s_087.wav"
+    },
+    {
+      "segment_id": "SEG-05595",
+      "speaker_id": "NAV_zh_TW_HsiaoChenNeural",
+      "speaker_role": "nav_tts",
+      "path": "sample_wavs/bench_3s_088.wav"
+    },
+    {
+      "segment_id": "SEG-05596",
+      "speaker_id": "NAV_zh_HK_HiuMaanNeural",
+      "speaker_role": "nav_tts",
+      "path": "sample_wavs/bench_3s_089.wav"
+    },
+    {
+      "segment_id": "SEG-05597",
+      "speaker_id": "NAV_zh_CN_YunyangNeural",
+      "speaker_role": "nav_tts",
+      "path": "sample_wavs/bench_3s_090.wav"
+    },
+    {
+      "segment_id": "SEG-05598",
+      "speaker_id": "NAV_zh_TW_HsiaoChenNeural",
+      "speaker_role": "nav_tts",
+      "path": "sample_wavs/bench_3s_091.wav"
+    },
+    {
+      "segment_id": "SEG-05599",
+      "speaker_id": "NAV_zh_HK_HiuMaanNeural",
+      "speaker_role": "nav_tts",
+      "path": "sample_wavs/bench_3s_092.wav"
+    },
+    {
+      "segment_id": "SEG-05600",
+      "speaker_id": "NAV_zh_CN_YunyangNeural",
+      "speaker_role": "nav_tts",
+      "path": "sample_wavs/bench_3s_093.wav"
+    },
+    {
+      "segment_id": "SEG-05601",
+      "speaker_id": "NAV_zh_TW_HsiaoChenNeural",
+      "speaker_role": "nav_tts",
+      "path": "sample_wavs/bench_3s_094.wav"
+    },
+    {
+      "segment_id": "SEG-05602",
+      "speaker_id": "NAV_zh_HK_HiuMaanNeural",
+      "speaker_role": "nav_tts",
+      "path": "sample_wavs/bench_3s_095.wav"
+    },
+    {
+      "segment_id": "SEG-05603",
+      "speaker_id": "NAV_zh_CN_YunyangNeural",
+      "speaker_role": "nav_tts",
+      "path": "sample_wavs/bench_3s_096.wav"
+    },
+    {
+      "segment_id": "SEG-05604",
+      "speaker_id": "NAV_zh_TW_HsiaoChenNeural",
+      "speaker_role": "nav_tts",
+      "path": "sample_wavs/bench_3s_097.wav"
+    },
+    {
+      "segment_id": "SEG-05605",
+      "speaker_id": "NAV_zh_HK_HiuMaanNeural",
+      "speaker_role": "nav_tts",
+      "path": "sample_wavs/bench_3s_098.wav"
+    },
+    {
+      "segment_id": "SEG-05606",
+      "speaker_id": "NAV_zh_CN_YunyangNeural",
+      "speaker_role": "nav_tts",
+      "path": "sample_wavs/bench_3s_099.wav"
+    },
+    {
+      "segment_id": "SEG-05607",
+      "speaker_id": "NAV_zh_TW_HsiaoChenNeural",
+      "speaker_role": "nav_tts",
+      "path": "sample_wavs/bench_3s_100.wav"
+    }
+  ],
+  "mixed_vad_eval_trips": [
+    {
+      "trip_id": "TRIP-01",
+      "target_driver_id": "AISHELL_S0764",
+      "path": "sample_wavs/mixed_trip_01.wav",
+      "ground_truth_intervals": [
+        {
+          "start_sec": 0.6,
+          "end_sec": 3.0,
+          "speaker_id": "AISHELL_S0764",
+          "speaker_role": "driver",
+          "is_natural_speech": 1
+        },
+        {
+          "start_sec": 4.3,
+          "end_sec": 6.7,
+          "speaker_id": "NAV_zh_CN_YunyangNeural",
+          "speaker_role": "nav_tts",
+          "is_natural_speech": 0
+        },
+        {
+          "start_sec": 8.0,
+          "end_sec": 10.4,
+          "speaker_id": "AISHELL_S0903",
+          "speaker_role": "passenger",
+          "is_natural_speech": 1
+        },
+        {
+          "start_sec": 11.7,
+          "end_sec": 14.1,
+          "speaker_id": "NAV_zh_TW_HsiaoChenNeural",
+          "speaker_role": "nav_tts",
+          "is_natural_speech": 0
+        }
+      ]
+    },
+    {
+      "trip_id": "TRIP-02",
+      "target_driver_id": "AISHELL_S0765",
+      "path": "sample_wavs/mixed_trip_02.wav",
+      "ground_truth_intervals": [
+        {
+          "start_sec": 0.6,
+          "end_sec": 3.0,
+          "speaker_id": "AISHELL_S0765",
+          "speaker_role": "driver",
+          "is_natural_speech": 1
+        },
+        {
+          "start_sec": 4.3,
+          "end_sec": 6.7,
+          "speaker_id": "NAV_zh_HK_HiuMaanNeural",
+          "speaker_role": "nav_tts",
+          "is_natural_speech": 0
+        },
+        {
+          "start_sec": 8.0,
+          "end_sec": 10.4,
+          "speaker_id": "AISHELL_S0903",
+          "speaker_role": "passenger",
+          "is_natural_speech": 1
+        },
+        {
+          "start_sec": 11.7,
+          "end_sec": 14.1,
+          "speaker_id": "NAV_zh_CN_YunyangNeural",
+          "speaker_role": "nav_tts",
+          "is_natural_speech": 0
+        }
+      ]
+    },
+    {
+      "trip_id": "TRIP-03",
+      "target_driver_id": "AISHELL_S0766",
+      "path": "sample_wavs/mixed_trip_03.wav",
+      "ground_truth_intervals": [
+        {
+          "start_sec": 0.6,
+          "end_sec": 3.0,
+          "speaker_id": "AISHELL_S0766",
+          "speaker_role": "driver",
+          "is_natural_speech": 1
+        },
+        {
+          "start_sec": 4.3,
+          "end_sec": 6.7,
+          "speaker_id": "NAV_zh_TW_HsiaoChenNeural",
+          "speaker_role": "nav_tts",
+          "is_natural_speech": 0
+        },
+        {
+          "start_sec": 8.0,
+          "end_sec": 10.4,
+          "speaker_id": "AISHELL_S0903",
+          "speaker_role": "passenger",
+          "is_natural_speech": 1
+        },
+        {
+          "start_sec": 11.7,
+          "end_sec": 14.1,
+          "speaker_id": "NAV_zh_HK_HiuMaanNeural",
+          "speaker_role": "nav_tts",
+          "is_natural_speech": 0
+        }
+      ]
+    },
+    {
+      "trip_id": "TRIP-04",
+      "target_driver_id": "AISHELL_S0767",
+      "path": "sample_wavs/mixed_trip_04.wav",
+      "ground_truth_intervals": [
+        {
+          "start_sec": 0.6,
+          "end_sec": 3.0,
+          "speaker_id": "AISHELL_S0767",
+          "speaker_role": "driver",
+          "is_natural_speech": 1
+        },
+        {
+          "start_sec": 4.3,
+          "end_sec": 6.7,
+          "speaker_id": "NAV_zh_CN_YunyangNeural",
+          "speaker_role": "nav_tts",
+          "is_natural_speech": 0
+        },
+        {
+          "start_sec": 8.0,
+          "end_sec": 10.4,
+          "speaker_id": "AISHELL_S0903",
+          "speaker_role": "passenger",
+          "is_natural_speech": 1
+        },
+        {
+          "start_sec": 11.7,
+          "end_sec": 14.1,
+          "speaker_id": "NAV_zh_TW_HsiaoChenNeural",
+          "speaker_role": "nav_tts",
+          "is_natural_speech": 0
+        }
+      ]
+    },
+    {
+      "trip_id": "TRIP-05",
+      "target_driver_id": "AISHELL_S0768",
+      "path": "sample_wavs/mixed_trip_05.wav",
+      "ground_truth_intervals": [
+        {
+          "start_sec": 0.6,
+          "end_sec": 3.0,
+          "speaker_id": "AISHELL_S0768",
+          "speaker_role": "driver",
+          "is_natural_speech": 1
+        },
+        {
+          "start_sec": 4.3,
+          "end_sec": 6.7,
+          "speaker_id": "NAV_zh_HK_HiuMaanNeural",
+          "speaker_role": "nav_tts",
+          "is_natural_speech": 0
+        },
+        {
+          "start_sec": 8.0,
+          "end_sec": 10.4,
+          "speaker_id": "AISHELL_S0903",
+          "speaker_role": "passenger",
+          "is_natural_speech": 1
+        },
+        {
+          "start_sec": 11.7,
+          "end_sec": 14.1,
+          "speaker_id": "NAV_zh_CN_YunyangNeural",
+          "speaker_role": "nav_tts",
+          "is_natural_speech": 0
+        }
+      ]
+    },
+    {
+      "trip_id": "TRIP-06",
+      "target_driver_id": "AISHELL_S0769",
+      "path": "sample_wavs/mixed_trip_06.wav",
+      "ground_truth_intervals": [
+        {
+          "start_sec": 0.6,
+          "end_sec": 3.0,
+          "speaker_id": "AISHELL_S0769",
+          "speaker_role": "driver",
+          "is_natural_speech": 1
+        },
+        {
+          "start_sec": 4.3,
+          "end_sec": 6.7,
+          "speaker_id": "NAV_zh_TW_HsiaoChenNeural",
+          "speaker_role": "nav_tts",
+          "is_natural_speech": 0
+        },
+        {
+          "start_sec": 8.0,
+          "end_sec": 10.4,
+          "speaker_id": "AISHELL_S0903",
+          "speaker_role": "passenger",
+          "is_natural_speech": 1
+        },
+        {
+          "start_sec": 11.7,
+          "end_sec": 14.1,
+          "speaker_id": "NAV_zh_HK_HiuMaanNeural",
+          "speaker_role": "nav_tts",
+          "is_natural_speech": 0
+        }
+      ]
+    },
+    {
+      "trip_id": "TRIP-07",
+      "target_driver_id": "AISHELL_S0770",
+      "path": "sample_wavs/mixed_trip_07.wav",
+      "ground_truth_intervals": [
+        {
+          "start_sec": 0.6,
+          "end_sec": 3.0,
+          "speaker_id": "AISHELL_S0770",
+          "speaker_role": "driver",
+          "is_natural_speech": 1
+        },
+        {
+          "start_sec": 4.3,
+          "end_sec": 6.7,
+          "speaker_id": "NAV_zh_CN_YunyangNeural",
+          "speaker_role": "nav_tts",
+          "is_natural_speech": 0
+        },
+        {
+          "start_sec": 8.0,
+          "end_sec": 10.4,
+          "speaker_id": "AISHELL_S0903",
+          "speaker_role": "passenger",
+          "is_natural_speech": 1
+        },
+        {
+          "start_sec": 11.7,
+          "end_sec": 14.1,
+          "speaker_id": "NAV_zh_TW_HsiaoChenNeural",
+          "speaker_role": "nav_tts",
+          "is_natural_speech": 0
+        }
+      ]
+    },
+    {
+      "trip_id": "TRIP-08",
+      "target_driver_id": "AISHELL_S0901",
+      "path": "sample_wavs/mixed_trip_08.wav",
+      "ground_truth_intervals": [
+        {
+          "start_sec": 0.6,
+          "end_sec": 3.0,
+          "speaker_id": "AISHELL_S0901",
+          "speaker_role": "driver",
+          "is_natural_speech": 1
+        },
+        {
+          "start_sec": 4.3,
+          "end_sec": 6.7,
+          "speaker_id": "NAV_zh_HK_HiuMaanNeural",
+          "speaker_role": "nav_tts",
+          "is_natural_speech": 0
+        },
+        {
+          "start_sec": 8.0,
+          "end_sec": 10.4,
+          "speaker_id": "AISHELL_S0903",
+          "speaker_role": "passenger",
+          "is_natural_speech": 1
+        },
+        {
+          "start_sec": 11.7,
+          "end_sec": 14.1,
+          "speaker_id": "NAV_zh_CN_YunyangNeural",
+          "speaker_role": "nav_tts",
+          "is_natural_speech": 0
+        }
+      ]
+    },
+    {
+      "trip_id": "TRIP-09",
+      "target_driver_id": "AISHELL_S0902",
+      "path": "sample_wavs/mixed_trip_09.wav",
+      "ground_truth_intervals": [
+        {
+          "start_sec": 0.6,
+          "end_sec": 3.0,
+          "speaker_id": "AISHELL_S0902",
+          "speaker_role": "driver",
+          "is_natural_speech": 1
+        },
+        {
+          "start_sec": 4.3,
+          "end_sec": 6.7,
+          "speaker_id": "NAV_zh_TW_HsiaoChenNeural",
+          "speaker_role": "nav_tts",
+          "is_natural_speech": 0
+        },
+        {
+          "start_sec": 8.0,
+          "end_sec": 10.4,
+          "speaker_id": "AISHELL_S0903",
+          "speaker_role": "passenger",
+          "is_natural_speech": 1
+        },
+        {
+          "start_sec": 11.7,
+          "end_sec": 14.1,
+          "speaker_id": "NAV_zh_HK_HiuMaanNeural",
+          "speaker_role": "nav_tts",
+          "is_natural_speech": 0
+        }
+      ]
+    },
+    {
+      "trip_id": "TRIP-10",
+      "target_driver_id": "AISHELL_S0764",
+      "path": "sample_wavs/mixed_trip_10.wav",
+      "ground_truth_intervals": [
+        {
+          "start_sec": 0.6,
+          "end_sec": 3.0,
+          "speaker_id": "AISHELL_S0764",
+          "speaker_role": "driver",
+          "is_natural_speech": 1
+        },
+        {
+          "start_sec": 4.3,
+          "end_sec": 6.7,
+          "speaker_id": "NAV_zh_CN_YunyangNeural",
+          "speaker_role": "nav_tts",
+          "is_natural_speech": 0
+        },
+        {
+          "start_sec": 8.0,
+          "end_sec": 10.4,
+          "speaker_id": "AISHELL_S0903",
+          "speaker_role": "passenger",
+          "is_natural_speech": 1
+        },
+        {
+          "start_sec": 11.7,
+          "end_sec": 14.1,
+          "speaker_id": "NAV_zh_TW_HsiaoChenNeural",
+          "speaker_role": "nav_tts",
+          "is_natural_speech": 0
+        }
+      ]
+    },
+    {
+      "trip_id": "TRIP-11",
+      "target_driver_id": "AISHELL_S0765",
+      "path": "sample_wavs/mixed_trip_11.wav",
+      "ground_truth_intervals": [
+        {
+          "start_sec": 0.6,
+          "end_sec": 3.0,
+          "speaker_id": "AISHELL_S0765",
+          "speaker_role": "driver",
+          "is_natural_speech": 1
+        },
+        {
+          "start_sec": 4.3,
+          "end_sec": 6.7,
+          "speaker_id": "NAV_zh_HK_HiuMaanNeural",
+          "speaker_role": "nav_tts",
+          "is_natural_speech": 0
+        },
+        {
+          "start_sec": 8.0,
+          "end_sec": 10.4,
+          "speaker_id": "AISHELL_S0903",
+          "speaker_role": "passenger",
+          "is_natural_speech": 1
+        },
+        {
+          "start_sec": 11.7,
+          "end_sec": 14.1,
+          "speaker_id": "NAV_zh_CN_YunyangNeural",
+          "speaker_role": "nav_tts",
+          "is_natural_speech": 0
+        }
+      ]
+    },
+    {
+      "trip_id": "TRIP-12",
+      "target_driver_id": "AISHELL_S0766",
+      "path": "sample_wavs/mixed_trip_12.wav",
+      "ground_truth_intervals": [
+        {
+          "start_sec": 0.6,
+          "end_sec": 3.0,
+          "speaker_id": "AISHELL_S0766",
+          "speaker_role": "driver",
+          "is_natural_speech": 1
+        },
+        {
+          "start_sec": 4.3,
+          "end_sec": 6.7,
+          "speaker_id": "NAV_zh_TW_HsiaoChenNeural",
+          "speaker_role": "nav_tts",
+          "is_natural_speech": 0
+        },
+        {
+          "start_sec": 8.0,
+          "end_sec": 10.4,
+          "speaker_id": "AISHELL_S0903",
+          "speaker_role": "passenger",
+          "is_natural_speech": 1
+        },
+        {
+          "start_sec": 11.7,
+          "end_sec": 14.1,
+          "speaker_id": "NAV_zh_HK_HiuMaanNeural",
+          "speaker_role": "nav_tts",
+          "is_natural_speech": 0
+        }
+      ]
+    },
+    {
+      "trip_id": "TRIP-13",
+      "target_driver_id": "AISHELL_S0767",
+      "path": "sample_wavs/mixed_trip_13.wav",
+      "ground_truth_intervals": [
+        {
+          "start_sec": 0.6,
+          "end_sec": 3.0,
+          "speaker_id": "AISHELL_S0767",
+          "speaker_role": "driver",
+          "is_natural_speech": 1
+        },
+        {
+          "start_sec": 4.3,
+          "end_sec": 6.7,
+          "speaker_id": "NAV_zh_CN_YunyangNeural",
+          "speaker_role": "nav_tts",
+          "is_natural_speech": 0
+        },
+        {
+          "start_sec": 8.0,
+          "end_sec": 10.4,
+          "speaker_id": "AISHELL_S0903",
+          "speaker_role": "passenger",
+          "is_natural_speech": 1
+        },
+        {
+          "start_sec": 11.7,
+          "end_sec": 14.1,
+          "speaker_id": "NAV_zh_TW_HsiaoChenNeural",
+          "speaker_role": "nav_tts",
+          "is_natural_speech": 0
+        }
+      ]
+    },
+    {
+      "trip_id": "TRIP-14",
+      "target_driver_id": "AISHELL_S0768",
+      "path": "sample_wavs/mixed_trip_14.wav",
+      "ground_truth_intervals": [
+        {
+          "start_sec": 0.6,
+          "end_sec": 3.0,
+          "speaker_id": "AISHELL_S0768",
+          "speaker_role": "driver",
+          "is_natural_speech": 1
+        },
+        {
+          "start_sec": 4.3,
+          "end_sec": 6.7,
+          "speaker_id": "NAV_zh_HK_HiuMaanNeural",
+          "speaker_role": "nav_tts",
+          "is_natural_speech": 0
+        },
+        {
+          "start_sec": 8.0,
+          "end_sec": 10.4,
+          "speaker_id": "AISHELL_S0903",
+          "speaker_role": "passenger",
+          "is_natural_speech": 1
+        },
+        {
+          "start_sec": 11.7,
+          "end_sec": 14.1,
+          "speaker_id": "NAV_zh_CN_YunyangNeural",
+          "speaker_role": "nav_tts",
+          "is_natural_speech": 0
+        }
+      ]
+    },
+    {
+      "trip_id": "TRIP-15",
+      "target_driver_id": "AISHELL_S0769",
+      "path": "sample_wavs/mixed_trip_15.wav",
+      "ground_truth_intervals": [
+        {
+          "start_sec": 0.6,
+          "end_sec": 3.0,
+          "speaker_id": "AISHELL_S0769",
+          "speaker_role": "driver",
+          "is_natural_speech": 1
+        },
+        {
+          "start_sec": 4.3,
+          "end_sec": 6.7,
+          "speaker_id": "NAV_zh_TW_HsiaoChenNeural",
+          "speaker_role": "nav_tts",
+          "is_natural_speech": 0
+        },
+        {
+          "start_sec": 8.0,
+          "end_sec": 10.4,
+          "speaker_id": "AISHELL_S0903",
+          "speaker_role": "passenger",
+          "is_natural_speech": 1
+        },
+        {
+          "start_sec": 11.7,
+          "end_sec": 14.1,
+          "speaker_id": "NAV_zh_HK_HiuMaanNeural",
+          "speaker_role": "nav_tts",
+          "is_natural_speech": 0
+        }
+      ]
+    },
+    {
+      "trip_id": "TRIP-16",
+      "target_driver_id": "AISHELL_S0770",
+      "path": "sample_wavs/mixed_trip_16.wav",
+      "ground_truth_intervals": [
+        {
+          "start_sec": 0.6,
+          "end_sec": 3.0,
+          "speaker_id": "AISHELL_S0770",
+          "speaker_role": "driver",
+          "is_natural_speech": 1
+        },
+        {
+          "start_sec": 4.3,
+          "end_sec": 6.7,
+          "speaker_id": "NAV_zh_CN_YunyangNeural",
+          "speaker_role": "nav_tts",
+          "is_natural_speech": 0
+        },
+        {
+          "start_sec": 8.0,
+          "end_sec": 10.4,
+          "speaker_id": "AISHELL_S0903",
+          "speaker_role": "passenger",
+          "is_natural_speech": 1
+        },
+        {
+          "start_sec": 11.7,
+          "end_sec": 14.1,
+          "speaker_id": "NAV_zh_TW_HsiaoChenNeural",
+          "speaker_role": "nav_tts",
+          "is_natural_speech": 0
+        }
+      ]
+    },
+    {
+      "trip_id": "TRIP-17",
+      "target_driver_id": "AISHELL_S0901",
+      "path": "sample_wavs/mixed_trip_17.wav",
+      "ground_truth_intervals": [
+        {
+          "start_sec": 0.6,
+          "end_sec": 3.0,
+          "speaker_id": "AISHELL_S0901",
+          "speaker_role": "driver",
+          "is_natural_speech": 1
+        },
+        {
+          "start_sec": 4.3,
+          "end_sec": 6.7,
+          "speaker_id": "NAV_zh_HK_HiuMaanNeural",
+          "speaker_role": "nav_tts",
+          "is_natural_speech": 0
+        },
+        {
+          "start_sec": 8.0,
+          "end_sec": 10.4,
+          "speaker_id": "AISHELL_S0903",
+          "speaker_role": "passenger",
+          "is_natural_speech": 1
+        },
+        {
+          "start_sec": 11.7,
+          "end_sec": 14.1,
+          "speaker_id": "NAV_zh_CN_YunyangNeural",
+          "speaker_role": "nav_tts",
+          "is_natural_speech": 0
+        }
+      ]
+    },
+    {
+      "trip_id": "TRIP-18",
+      "target_driver_id": "AISHELL_S0902",
+      "path": "sample_wavs/mixed_trip_18.wav",
+      "ground_truth_intervals": [
+        {
+          "start_sec": 0.6,
+          "end_sec": 3.0,
+          "speaker_id": "AISHELL_S0902",
+          "speaker_role": "driver",
+          "is_natural_speech": 1
+        },
+        {
+          "start_sec": 4.3,
+          "end_sec": 6.7,
+          "speaker_id": "NAV_zh_TW_HsiaoChenNeural",
+          "speaker_role": "nav_tts",
+          "is_natural_speech": 0
+        },
+        {
+          "start_sec": 8.0,
+          "end_sec": 10.4,
+          "speaker_id": "AISHELL_S0903",
+          "speaker_role": "passenger",
+          "is_natural_speech": 1
+        },
+        {
+          "start_sec": 11.7,
+          "end_sec": 14.1,
+          "speaker_id": "NAV_zh_HK_HiuMaanNeural",
+          "speaker_role": "nav_tts",
+          "is_natural_speech": 0
+        }
+      ]
+    },
+    {
+      "trip_id": "TRIP-19",
+      "target_driver_id": "AISHELL_S0764",
+      "path": "sample_wavs/mixed_trip_19.wav",
+      "ground_truth_intervals": [
+        {
+          "start_sec": 0.6,
+          "end_sec": 3.0,
+          "speaker_id": "AISHELL_S0764",
+          "speaker_role": "driver",
+          "is_natural_speech": 1
+        },
+        {
+          "start_sec": 4.3,
+          "end_sec": 6.7,
+          "speaker_id": "NAV_zh_CN_YunyangNeural",
+          "speaker_role": "nav_tts",
+          "is_natural_speech": 0
+        },
+        {
+          "start_sec": 8.0,
+          "end_sec": 10.4,
+          "speaker_id": "AISHELL_S0903",
+          "speaker_role": "passenger",
+          "is_natural_speech": 1
+        },
+        {
+          "start_sec": 11.7,
+          "end_sec": 14.1,
+          "speaker_id": "NAV_zh_TW_HsiaoChenNeural",
+          "speaker_role": "nav_tts",
+          "is_natural_speech": 0
+        }
+      ]
+    },
+    {
+      "trip_id": "TRIP-20",
+      "target_driver_id": "AISHELL_S0765",
+      "path": "sample_wavs/mixed_trip_20.wav",
+      "ground_truth_intervals": [
+        {
+          "start_sec": 0.6,
+          "end_sec": 3.0,
+          "speaker_id": "AISHELL_S0765",
+          "speaker_role": "driver",
+          "is_natural_speech": 1
+        },
+        {
+          "start_sec": 4.3,
+          "end_sec": 6.7,
+          "speaker_id": "NAV_zh_HK_HiuMaanNeural",
+          "speaker_role": "nav_tts",
+          "is_natural_speech": 0
+        },
+        {
+          "start_sec": 8.0,
+          "end_sec": 10.4,
+          "speaker_id": "AISHELL_S0903",
+          "speaker_role": "passenger",
+          "is_natural_speech": 1
+        },
+        {
+          "start_sec": 11.7,
+          "end_sec": 14.1,
+          "speaker_id": "NAV_zh_CN_YunyangNeural",
+          "speaker_role": "nav_tts",
+          "is_natural_speech": 0
+        }
+      ]
+    }
+  ]
+}

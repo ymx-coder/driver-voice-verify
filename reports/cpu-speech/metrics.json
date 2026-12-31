@@ -1,0 +1,645 @@
+{
+  "warmups": 5,
+  "samples": 100,
+  "completed": 100,
+  "all_ms": {
+    "p50": 114.63,
+    "p90": 139.26,
+    "p95": 148.23,
+    "p99": 173.24,
+    "mean": 116.92
+  },
+  "completed_ms": {
+    "p50": 114.63,
+    "p90": 139.26,
+    "p95": 148.23,
+    "p99": 173.24,
+    "mean": 116.92
+  },
+  "completed_by_locale": {
+    "zh": 50,
+    "en": 50
+  },
+  "traces": [
+    {
+      "sample": "zh-001.wav",
+      "locale": "zh",
+      "duration_ms": 94.0279,
+      "compared": true
+    },
+    {
+      "sample": "en-001.wav",
+      "locale": "en",
+      "duration_ms": 128.5425,
+      "compared": true
+    },
+    {
+      "sample": "zh-002.wav",
+      "locale": "zh",
+      "duration_ms": 129.2734,
+      "compared": true
+    },
+    {
+      "sample": "en-002.wav",
+      "locale": "en",
+      "duration_ms": 118.8493,
+      "compared": true
+    },
+    {
+      "sample": "zh-003.wav",
+      "locale": "zh",
+      "duration_ms": 130.3044,
+      "compared": true
+    },
+    {
+      "sample": "en-003.wav",
+      "locale": "en",
+      "duration_ms": 134.6804,
+      "compared": true
+    },
+    {
+      "sample": "zh-004.wav",
+      "locale": "zh",
+      "duration_ms": 155.0658,
+      "compared": true
+    },
+    {
+      "sample": "en-004.wav",
+      "locale": "en",
+      "duration_ms": 146.7877,
+      "compared": true
+    },
+    {
+      "sample": "zh-005.wav",
+      "locale": "zh",
+      "duration_ms": 145.0263,
+      "compared": true
+    },
+    {
+      "sample": "en-005.wav",
+      "locale": "en",
+      "duration_ms": 116.8837,
+      "compared": true
+    },
+    {
+      "sample": "zh-006.wav",
+      "locale": "zh",
+      "duration_ms": 124.1638,
+      "compared": true
+    },
+    {
+      "sample": "en-006.wav",
+      "locale": "en",
+      "duration_ms": 122.0229,
+      "compared": true
+    },
+    {
+      "sample": "zh-007.wav",
+      "locale": "zh",
+      "duration_ms": 118.5477,
+      "compared": true
+    },
+    {
+      "sample": "en-007.wav",
+      "locale": "en",
+      "duration_ms": 130.7893,
+      "compared": true
+    },
+    {
+      "sample": "zh-008.wav",
+      "locale": "zh",
+      "duration_ms": 140.7699,
+      "compared": true
+    },
+    {
+      "sample": "en-008.wav",
+      "locale": "en",
+      "duration_ms": 139.0894,
+      "compared": true
+    },
+    {
+      "sample": "zh-009.wav",
+      "locale": "zh",
+      "duration_ms": 121.1354,
+      "compared": true
+    },
+    {
+      "sample": "en-009.wav",
+      "locale": "en",
+      "duration_ms": 115.5903,
+      "compared": true
+    },
+    {
+      "sample": "zh-010.wav",
+      "locale": "zh",
+      "duration_ms": 89.8206,
+      "compared": true
+    },
+    {
+      "sample": "en-010.wav",
+      "locale": "en",
+      "duration_ms": 157.3231,
+      "compared": true
+    },
+    {
+      "sample": "zh-011.wav",
+      "locale": "zh",
+      "duration_ms": 146.6488,
+      "compared": true
+    },
+    {
+      "sample": "en-011.wav",
+      "locale": "en",
+      "duration_ms": 172.9876,
+      "compared": true
+    },
+    {
+      "sample": "zh-012.wav",
+      "locale": "zh",
+      "duration_ms": 147.8738,
+      "compared": true
+    },
+    {
+      "sample": "en-012.wav",
+      "locale": "en",
+      "duration_ms": 131.5938,
+      "compared": true
+    },
+    {
+      "sample": "zh-013.wav",
+      "locale": "zh",
+      "duration_ms": 197.8053,
+      "compared": true
+    },
+    {
+      "sample": "en-013.wav",
+      "locale": "en",
+      "duration_ms": 166.5914,
+      "compared": true
+    },
+    {
+      "sample": "zh-014.wav",
+      "locale": "zh",
+      "duration_ms": 120.1304,
+      "compared": true
+    },
+    {
+      "sample": "en-014.wav",
+      "locale": "en",
+      "duration_ms": 117.6191,
+      "compared": true
+    },
+    {
+      "sample": "zh-015.wav",
+      "locale": "zh",
+      "duration_ms": 138.4716,
+      "compared": true
+    },
+    {
+      "sample": "en-015.wav",
+      "locale": "en",
+      "duration_ms": 124.9636,
+      "compared": true
+    },
+    {
+      "sample": "zh-016.wav",
+      "locale": "zh",
+      "duration_ms": 127.9233,
+      "compared": true
+    },
+    {
+      "sample": "en-016.wav",
+      "locale": "en",
+      "duration_ms": 105.8014,
+      "compared": true
+    },
+    {
+      "sample": "zh-017.wav",
+      "locale": "zh",
+      "duration_ms": 119.6086,
+      "compared": true
+    },
+    {
+      "sample": "en-017.wav",
+      "locale": "en",
+      "duration_ms": 111.7238,
+      "compared": true
+    },
+    {
+      "sample": "zh-018.wav",
+      "locale": "zh",
+      "duration_ms": 137.5069,
+      "compared": true
+    },
+    {
+      "sample": "en-018.wav",
+      "locale": "en",
+      "duration_ms": 112.3102,
+      "compared": true
+    },
+    {
+      "sample": "zh-019.wav",
+      "locale": "zh",
+      "duration_ms": 127.49,
+      "compared": true
+    },
+    {
+      "sample": "en-019.wav",
+      "locale": "en",
+      "duration_ms": 130.0614,
+      "compared": true
+    },
+    {
+      "sample": "zh-020.wav",
+      "locale": "zh",
+      "duration_ms": 120.1924,
+      "compared": true
+    },
+    {
+      "sample": "en-020.wav",
+      "locale": "en",
+      "duration_ms": 106.7649,
+      "compared": true
+    },
+    {
+      "sample": "zh-021.wav",
+      "locale": "zh",
+      "duration_ms": 117.4923,
+      "compared": true
+    },
+    {
+      "sample": "en-021.wav",
+      "locale": "en",
+      "duration_ms": 109.6443,
+      "compared": true
+    },
+    {
+      "sample": "zh-022.wav",
+      "locale": "zh",
+      "duration_ms": 115.9897,
+      "compared": true
+    },
+    {
+      "sample": "en-022.wav",
+      "locale": "en",
+      "duration_ms": 114.5743,
+      "compared": true
+    },
+    {
+      "sample": "zh-023.wav",
+      "locale": "zh",
+      "duration_ms": 118.0155,
+      "compared": true
+    },
+    {
+      "sample": "en-023.wav",
+      "locale": "en",
+      "duration_ms": 111.2769,
+      "compared": true
+    },
+    {
+      "sample": "zh-024.wav",
+      "locale": "zh",
+      "duration_ms": 113.3107,
+      "compared": true
+    },
+    {
+      "sample": "en-024.wav",
+      "locale": "en",
+      "duration_ms": 113.1887,
+      "compared": true
+    },
+    {
+      "sample": "zh-025.wav",
+      "locale": "zh",
+      "duration_ms": 115.6723,
+      "compared": true
+    },
+    {
+      "sample": "en-025.wav",
+      "locale": "en",
+      "duration_ms": 114.6908,
+      "compared": true
+    },
+    {
+      "sample": "zh-026.wav",
+      "locale": "zh",
+      "duration_ms": 114.0847,
+      "compared": true
+    },
+    {
+      "sample": "en-026.wav",
+      "locale": "en",
+      "duration_ms": 111.1725,
+      "compared": true
+    },
+    {
+      "sample": "zh-027.wav",
+      "locale": "zh",
+      "duration_ms": 116.0547,
+      "compared": true
+    },
+    {
+      "sample": "en-027.wav",
+      "locale": "en",
+      "duration_ms": 112.7731,
+      "compared": true
+    },
+    {
+      "sample": "zh-028.wav",
+      "locale": "zh",
+      "duration_ms": 117.6965,
+      "compared": true
+    },
+    {
+      "sample": "en-028.wav",
+      "locale": "en",
+      "duration_ms": 113.2071,
+      "compared": true
+    },
+    {
+      "sample": "zh-029.wav",
+      "locale": "zh",
+      "duration_ms": 118.377,
+      "compared": true
+    },
+    {
+      "sample": "en-029.wav",
+      "locale": "en",
+      "duration_ms": 107.8182,
+      "compared": true
+    },
+    {
+      "sample": "zh-030.wav",
+      "locale": "zh",
+      "duration_ms": 115.5071,
+      "compared": true
+    },
+    {
+      "sample": "en-030.wav",
+      "locale": "en",
+      "duration_ms": 105.827,
+      "compared": true
+    },
+    {
+      "sample": "zh-031.wav",
+      "locale": "zh",
+      "duration_ms": 74.6222,
+      "compared": true
+    },
+    {
+      "sample": "en-031.wav",
+      "locale": "en",
+      "duration_ms": 106.4038,
+      "compared": true
+    },
+    {
+      "sample": "zh-032.wav",
+      "locale": "zh",
+      "duration_ms": 112.2869,
+      "compared": true
+    },
+    {
+      "sample": "en-032.wav",
+      "locale": "en",
+      "duration_ms": 111.1957,
+      "compared": true
+    },
+    {
+      "sample": "zh-033.wav",
+      "locale": "zh",
+      "duration_ms": 115.561,
+      "compared": true
+    },
+    {
+      "sample": "en-033.wav",
+      "locale": "en",
+      "duration_ms": 113.7308,
+      "compared": true
+    },
+    {
+      "sample": "zh-034.wav",
+      "locale": "zh",
+      "duration_ms": 117.5509,
+      "compared": true
+    },
+    {
+      "sample": "en-034.wav",
+      "locale": "en",
+      "duration_ms": 114.5471,
+      "compared": true
+    },
+    {
+      "sample": "zh-035.wav",
+      "locale": "zh",
+      "duration_ms": 112.3902,
+      "compared": true
+    },
+    {
+      "sample": "en-035.wav",
+      "locale": "en",
+      "duration_ms": 111.8182,
+      "compared": true
+    },
+    {
+      "sample": "zh-036.wav",
+      "locale": "zh",
+      "duration_ms": 117.1626,
+      "compared": true
+    },
+    {
+      "sample": "en-036.wav",
+      "locale": "en",
+      "duration_ms": 110.3511,
+      "compared": true
+    },
+    {
+      "sample": "zh-037.wav",
+      "locale": "zh",
+      "duration_ms": 117.5323,
+      "compared": true
+    },
+    {
+      "sample": "en-037.wav",
+      "locale": "en",
+      "duration_ms": 118.7618,
+      "compared": true
+    },
+    {
+      "sample": "zh-038.wav",
+      "locale": "zh",
+      "duration_ms": 124.2478,
+      "compared": true
+    },
+    {
+      "sample": "en-038.wav",
+      "locale": "en",
+      "duration_ms": 116.7997,
+      "compared": true
+    },
+    {
+      "sample": "zh-039.wav",
+      "locale": "zh",
+      "duration_ms": 112.6555,
+      "compared": true
+    },
+    {
+      "sample": "en-039.wav",
+      "locale": "en",
+      "duration_ms": 109.8542,
+      "compared": true
+    },
+    {
+      "sample": "zh-040.wav",
+      "locale": "zh",
+      "duration_ms": 76.1613,
+      "compared": true
+    },
+    {
+      "sample": "en-040.wav",
+      "locale": "en",
+      "duration_ms": 110.912,
+      "compared": true
+    },
+    {
+      "sample": "zh-041.wav",
+      "locale": "zh",
+      "duration_ms": 87.5628,
+      "compared": true
+    },
+    {
+      "sample": "en-041.wav",
+      "locale": "en",
+      "duration_ms": 106.0774,
+      "compared": true
+    },
+    {
+      "sample": "zh-042.wav",
+      "locale": "zh",
+      "duration_ms": 92.3987,
+      "compared": true
+    },
+    {
+      "sample": "en-042.wav",
+      "locale": "en",
+      "duration_ms": 105.3347,
+      "compared": true
+    },
+    {
+      "sample": "zh-043.wav",
+      "locale": "zh",
+      "duration_ms": 99.5594,
+      "compared": true
+    },
+    {
+      "sample": "en-043.wav",
+      "locale": "en",
+      "duration_ms": 107.1378,
+      "compared": true
+    },
+    {
+      "sample": "zh-044.wav",
+      "locale": "zh",
+      "duration_ms": 88.7979,
+      "compared": true
+    },
+    {
+      "sample": "en-044.wav",
+      "locale": "en",
+      "duration_ms": 110.4333,
+      "compared": true
+    },
+    {
+      "sample": "zh-045.wav",
+      "locale": "zh",
+      "duration_ms": 89.9614,
+      "compared": true
+    },
+    {
+      "sample": "en-045.wav",
+      "locale": "en",
+      "duration_ms": 113.8295,
+      "compared": true
+    },
+    {
+      "sample": "zh-046.wav",
+      "locale": "zh",
+      "duration_ms": 89.1203,
+      "compared": true
+    },
+    {
+      "sample": "en-046.wav",
+      "locale": "en",
+      "duration_ms": 106.8569,
+      "compared": true
+    },
+    {
+      "sample": "zh-047.wav",
+      "locale": "zh",
+      "duration_ms": 93.9332,
+      "compared": true
+    },
+    {
+      "sample": "en-047.wav",
+      "locale": "en",
+      "duration_ms": 110.2196,
+      "compared": true
+    },
+    {
+      "sample": "zh-048.wav",
+      "locale": "zh",
+      "duration_ms": 90.8357,
+      "compared": true
+    },
+    {
+      "sample": "en-048.wav",
+      "locale": "en",
+      "duration_ms": 108.9549,
+      "compared": true
+    },
+    {
+      "sample": "zh-049.wav",
+      "locale": "zh",
+      "duration_ms": 89.7705,
+      "compared": true
+    },
+    {
+      "sample": "en-049.wav",
+      "locale": "en",
+      "duration_ms": 108.6954,
+      "compared": true
+    },
+    {
+      "sample": "zh-050.wav",
+      "locale": "zh",
+      "duration_ms": 86.9155,
+      "compared": true
+    },
+    {
+      "sample": "en-050.wav",
+      "locale": "en",
+      "duration_ms": 101.7698,
+      "compared": true
+    }
+  ],
+  "timestamp_utc": "2026-12-31T00:53:39.479588+00:00",
+  "scope": "synthetic_tts_latency_only",
+  "cpu": "Intel64 Family 6 Model 183 Stepping 1, GenuineIntel",
+  "logical_cores": 32,
+  "torch_version": "2.16.0+cpu",
+  "threads": 2,
+  "concurrency": 1,
+  "duration_sec": 3,
+  "voices": {
+    "zh": "Microsoft Huihui Desktop",
+    "en": "Microsoft Zira Desktop"
+  },
+  "thresholds": [
+    0.38,
+    0.62
+  ],
+  "vad": "silero_onnx",
+  "encoder": "campp_onnx:e6af4d4c444f3dab",
+  "filter_threshold": 0.4,
+  "manifest_sha256": "ec52df43f5372890e711a9b893700a886d1fbd773f95b108817853b9f3d514bf"
+}

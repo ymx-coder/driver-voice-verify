@@ -1,0 +1,29 @@
+services:
+  voice-verify-api:
+    build: .
+    ports:
+      - "127.0.0.1:8090:8090"
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      API_AUTH_TOKEN: ${API_AUTH_TOKEN:-}
+      TEMPLATE_ENCRYPTION_KEY: ${TEMPLATE_ENCRYPTION_KEY:-}
+      VAD_MODE: onnx
+      SILERO_VAD_ONNX_PATH: /models/silero_vad.onnx
+      CAMPP_MODE: onnx
+      CAMPP_ONNX_PATH: /models/campp.onnx
+      REVIEW_LLM_MODE: mock
+      THRESHOLD_MODE: ${THRESHOLD_MODE:-calibrated}
+      CALIBRATION_THRESHOLDS_PATH: /app/checkpoints/calibration_thresholds.json
+      VERIFY_REJECT_THRESHOLD: "0.38"
+      VERIFY_ACCEPT_THRESHOLD: "0.62"
+      INFERENCE_CONCURRENCY: ${INFERENCE_CONCURRENCY:-2}
+      STORE_DB_PATH: /app/data/voice_pretrained.sqlite3
+    volumes:
+      - type: bind
+        source: ${VOICE_MODEL_DIR:?Run prepare_models.py and set VOICE_MODEL_DIR}
+        target: /models
+        read_only: true
+      - voice_data:/app/data
+
+volumes:
+  voice_data:

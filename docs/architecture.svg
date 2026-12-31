@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1184 628" width="1184" height="628" role="img" aria-labelledby="title desc">
+<title id="title">司机声纹核验，一条合成语音的处理记录</title>
+<desc id="desc">从三秒录音中检出两段语音，第一段通过过滤后送入 CAM++，第二段未达到自然对话概率阈值。</desc>
+<defs><linearGradient id="bg" x1="0" x2="1" y1="0" y2="1"><stop stop-color="#0A1420"/><stop offset="1" stop-color="#111D30"/></linearGradient></defs>
+<rect width="1184" height="628" rx="16" fill="url(#bg)"/>
+<path d="M58.0 42.5L58.0 51.5" stroke="#6CE5BD" stroke-width="3"/>
+<path d="M64.0 36.5L64.0 57.5" stroke="#6CE5BD" stroke-width="3"/>
+<path d="M70.0 32.0L70.0 62.0" stroke="#6CE5BD" stroke-width="3"/>
+<path d="M76.0 39.5L76.0 54.5" stroke="#6CE5BD" stroke-width="3"/>
+<path d="M82.0 35.0L82.0 59.0" stroke="#6CE5BD" stroke-width="3"/>
+<path d="M88.0 43.0L88.0 51.0" stroke="#6CE5BD" stroke-width="3"/>
+<text x="107.0" y="56" font-size="29" fill="#F3F7FC" font-family="Segoe UI, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" font-weight="700" letter-spacing="0">司机声纹核验</text>
+<text x="315.0" y="55" font-size="20" fill="#C0CCDB" font-family="Segoe UI, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" font-weight="400" letter-spacing="0">一条录音的逐段判定</text>
+<text x="1126.0" y="36" font-size="18" fill="#F3F7FC" font-family="Consolas, DejaVu Sans Mono, monospace" text-anchor="end" font-weight="600" letter-spacing="0">zh-001.wav</text>
+<text x="1126.0" y="61" font-size="15" fill="#C0CCDB" font-family="Consolas, DejaVu Sans Mono, monospace" text-anchor="end" font-weight="400" letter-spacing="0">FFmpeg   /   16 kHz   /   MONO   /   3.00 s</text>
+<path d="M58.0 84L1126.0 84" stroke="#304052" stroke-width="1"/>
+<text x="58.0" y="119" font-size="19" fill="#F3F7FC" font-family="Segoe UI, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" font-weight="600" letter-spacing="0">Silero VAD</text>
+<text x="175.0" y="119" font-size="17" fill="#C0CCDB" font-family="Segoe UI, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" font-weight="400" letter-spacing="0">检出 2 个语音区间</text>
+<text x="1126.0" y="119" font-size="16" fill="#C0CCDB" font-family="Segoe UI, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="end" font-weight="400" letter-spacing="0">波形取自独立的中文合成语音样本</text>
+<rect x="115.0" y="142" width="330.4" height="147" fill="#123136"/>
+<path d="M115.0 142L445.3 142" stroke="#6CE5BD" stroke-width="2"/>
+<rect x="582.0" y="142" width="489.9" height="147" fill="#302B2B"/>
+<path d="M582.0 142L1071.9 142" stroke="#FFC283" stroke-width="2"/>
+<path d="M58.0 147L58.0 296" stroke="#344152" stroke-width="1"/>
+<text x="58.0" y="320" font-size="14" fill="#C0CCDB" font-family="Consolas, DejaVu Sans Mono, monospace" text-anchor="middle" font-weight="400" letter-spacing="0">0.0 s</text>
+<path d="M93.6 289L93.6 294" stroke="#657487" stroke-width="1"/>
+<path d="M129.2 289L129.2 294" stroke="#657487" stroke-width="1"/>
+<path d="M164.8 289L164.8 294" stroke="#657487" stroke-width="1"/>
+<path d="M200.4 289L200.4 294" stroke="#657487" stroke-width="1"/>
+<path d="M236.0 147L236.0 296" stroke="#344152" stroke-width="1"/>
+<text x="236.0" y="320" font-size="14" fill="#C0CCDB" font-family="Consolas, DejaVu Sans Mono, monospace" text-anchor="middle" font-weight="400" letter-spacing="0">0.5 s</text>
+<path d="M271.6 289L271.6 294" stroke="#657487" stroke-width="1"/>
+<path d="M307.2 289L307.2 294" stroke="#657487" stroke-width="1"/>
+<path d="M342.8 289L342.8 294" stroke="#657487" stroke-width="1"/>
+<path d="M378.4 289L378.4 294" stroke="#657487" stroke-width="1"/>
+<path d="M414.0 147L414.0 296" stroke="#344152" stroke-width="1"/>
+<text x="414.0" y="320" font-size="14" fill="#C0CCDB" font-family="Consolas, DejaVu Sans Mono, monospace" text-anchor="middle" font-weight="400" letter-spacing="0">1.0 s</text>
+<path d="M449.6 289L449.6 294" stroke="#657487" stroke-width="1"/>
+<path d="M485.2 289L485.2 294" stroke="#657487" stroke-width="1"/>
+<path d="M520.8 289L520.8 294" stroke="#657487" stroke-width="1"/>
+<path d="M556.4 289L556.4 294" stroke="#657487" stroke-width="1"/>
+<path d="M592.0 147L592.0 296" stroke="#344152" stroke-width="1"/>
+<text x="592.0" y="320" font-size="14" fill="#C0CCDB" font-family="Consolas, DejaVu Sans Mono, monospace" text-anchor="middle" font-weight="400" letter-spacing="0">1.5 s</text>
+<path d="M627.6 289L627.6 294" stroke="#657487" stroke-width="1"/>
+<path d="M663.2 289L663.2 294" stroke="#657487" stroke-width="1"/>
+<path d="M698.8 289L698.8 294" stroke="#657487" stroke-width="1"/>
+<path d="M734.4 289L734.4 294" stroke="#657487" stroke-width="1"/>
+<path d="M770.0 147L770.0 296" stroke="#344152" stroke-width="1"/>
+<text x="770.0" y="320" font-size="14" fill="#C0CCDB" font-family="Consolas, DejaVu Sans Mono, monospace" text-anchor="middle" font-weight="400" letter-spacing="0">2.0 s</text>
+<path d="M805.6 289L805.6 294" stroke="#657487" stroke-width="1"/>
+<path d="M841.2 289L841.2 294" stroke="#657487" stroke-width="1"/>
+<path d="M876.8 289L876.8 294" stroke="#657487" stroke-width="1"/>
+<path d="M912.4 289L912.4 294" stroke="#657487" stroke-width="1"/>
+<path d="M948.0 147L948.0 296" stroke="#344152" stroke-width="1"/>
+<text x="948.0" y="320" font-size="14" fill="#C0CCDB" font-family="Consolas, DejaVu Sans Mono, monospace" text-anchor="middle" font-weight="400" letter-spacing="0">2.5 s</text>
+<path d="M983.6 289L983.6 294" stroke="#657487" stroke-width="1"/>
+<path d="M1019.2 289L1019.2 294" stroke="#657487" stroke-width="1"/>
+<path d="M1054.8 289L1054.8 294" stroke="#657487" stroke-width="1"/>
+<path d="M1090.4 289L1090.4 294" stroke="#657487" stroke-width="1"/>
+<path d="M1126.0 147L1126.0 296" stroke="#344152" stroke-width="1"/>
+<text x="1126.0" y="320" font-size="14" fill="#C0CCDB" font-family="Consolas, DejaVu Sans Mono, monospace" text-anchor="middle" font-weight="400" letter-spacing="0">3.0 s</text>
+<path d="M58.0 218L1126.0 218" stroke="#4A5968" stroke-width="1"/>
+<path d="M116.5 200.7v34.6M119.5 199.4v37.1M122.5 197.0v42.1M125.5 197.9v40.2M128.5 194.9v46.1M131.5 198.1v39.7M134.5 196.5v43.0M137.5 198.8v38.3M140.5 199.5v36.9M143.5 206.8v22.4M146.5 190.9v54.3M149.5 188.7v58.7M152.5 190.1v55.8M155.5 191.4v53.2M158.5 187.1v61.9M161.5 185.9v64.2M164.5 186.0v64.0M167.5 191.2v53.7M170.5 192.0v51.9M173.5 194.8v46.4M176.5 202.9v30.2M179.5 208.0v20.1M182.5 212.0v12.0M185.5 214.9v6.2M188.5 214.8v6.4M191.5 215.2v5.6M194.5 215.3v5.4M197.5 214.8v6.4M200.5 214.8v6.5M203.5 214.1v7.8M206.5 213.5v9.0M209.5 214.0v8.1M212.5 207.5v21.0M215.5 202.8v30.5M218.5 202.3v31.4M221.5 202.4v31.2M224.5 202.7v30.6M227.5 202.2v31.6M230.5 203.2v29.6M233.5 204.3v27.3M236.5 207.8v20.3M239.5 212.1v11.9M242.5 210.7v14.6M245.5 210.2v15.5M248.5 210.2v15.6M251.5 210.1v15.7M254.5 209.5v17.1M257.5 208.3v19.5M260.5 208.2v19.7M263.5 207.7v20.7M266.5 206.7v22.5M269.5 204.8v26.3M272.5 202.8v30.4M275.5 201.3v33.4M278.5 200.3v35.5M281.5 201.4v33.2M284.5 199.9v36.3M287.5 200.0v36.1M290.5 200.3v35.5M293.5 201.2v33.6M296.5 202.3v31.4M299.5 203.4v29.2M302.5 204.4v27.2M305.5 204.1v27.8M308.5 205.3v25.3M311.5 206.3v23.4M314.5 207.2v21.5M317.5 209.4v17.2M320.5 213.6v8.7M323.5 213.0v10.0M326.5 210.1v15.9M329.5 207.9v20.1M332.5 209.7v16.7M335.5 208.5v19.0M338.5 208.4v19.2M341.5 208.0v20.0M344.5 206.9v22.3M347.5 198.3v39.3M350.5 168.7v98.7M353.5 163.6v108.8M356.5 160.2v115.5M359.5 161.0v114.1M362.5 166.1v103.7M365.5 170.4v95.1M368.5 172.9v90.3M371.5 169.8v96.4M374.5 173.8v88.5M377.5 176.0v84.0M380.5 177.6v80.9M383.5 174.3v87.4M386.5 174.9v86.1M389.5 177.0v81.9M392.5 188.0v60.1M395.5 195.5v45.0M398.5 202.4v31.2M401.5 206.0v24.1M404.5 205.5v25.0M407.5 208.3v19.4M410.5 214.5v7.1M413.5 215.0v6.1M416.5 215.7v4.6M419.5 216.5v3.0M422.5 216.7v2.5M425.5 216.8v2.4M428.5 216.8v2.4M431.5 216.8v2.4M434.5 216.8v2.4M437.5 216.8v2.4M440.5 216.8v2.4M443.5 216.8v2.4" stroke="#6CE5BD" stroke-width="1.9" stroke-linecap="round"/>
+<path d="M584.5 192.7v50.5M587.5 188.3v59.3M590.5 180.5v75.0M593.5 178.7v78.6M596.5 175.3v85.4M599.5 172.2v91.7M602.5 171.5v93.1M605.5 173.5v89.0M608.5 187.2v61.5M611.5 192.5v50.9M614.5 193.3v49.3M617.5 201.1v33.9M620.5 203.9v28.2M623.5 206.3v23.4M626.5 213.5v9.0M629.5 215.4v5.2M632.5 216.8v2.5M635.5 216.1v3.7M638.5 213.9v8.3M641.5 213.1v9.7M644.5 213.5v8.9M647.5 213.1v9.7M650.5 207.0v22.0M653.5 183.5v69.1M656.5 179.5v77.0M659.5 176.4v83.1M662.5 161.7v112.6M665.5 158.8v118.5M668.5 160.3v115.5M671.5 159.0v118.1M674.5 163.6v108.9M677.5 168.1v99.9M680.5 167.6v100.8M683.5 167.8v100.4M686.5 177.9v80.1M689.5 180.2v75.5M692.5 179.8v76.5M695.5 187.4v61.2M698.5 197.7v40.7M701.5 200.9v34.3M704.5 203.5v29.0M707.5 209.7v16.6M710.5 213.0v10.0M713.5 214.2v7.7M716.5 215.5v5.0M719.5 216.5v3.0M722.5 216.8v2.5M725.5 216.8v2.4M728.5 216.8v2.4M731.5 216.8v2.4M734.5 216.0v3.9M737.5 210.7v14.6M740.5 210.6v14.9M743.5 195.5v45.0M746.5 187.1v61.9M749.5 183.6v68.7M752.5 180.6v74.9M755.5 184.0v67.9M758.5 183.7v68.6M761.5 189.2v57.6M764.5 192.7v50.7M767.5 196.8v42.4M770.5 201.9v32.3M773.5 201.7v32.5M776.5 202.2v31.6M779.5 202.5v31.0M782.5 204.2v27.5M785.5 206.6v22.7M788.5 209.9v16.1M791.5 209.3v17.3M794.5 208.8v18.4M797.5 208.5v18.9M800.5 208.1v19.7M803.5 208.5v19.0M806.5 202.6v30.9M809.5 196.5v42.9M812.5 195.0v46.0M815.5 192.9v50.2M818.5 195.9v44.2M821.5 197.2v41.5M824.5 197.2v41.6M827.5 199.4v37.1M830.5 200.6v34.9M833.5 202.0v31.9M836.5 208.2v19.6M839.5 208.7v18.5M842.5 208.7v18.7M845.5 208.2v19.5M848.5 208.6v18.9M851.5 208.8v18.3M854.5 210.7v14.6M857.5 211.1v13.8M860.5 209.5v17.0M863.5 207.5v21.0M866.5 205.6v24.7M869.5 197.4v41.1M872.5 202.4v31.1M875.5 205.1v25.8M878.5 201.4v33.2M881.5 206.0v24.1M884.5 209.5v17.0M887.5 207.4v21.2M890.5 195.0v45.9M893.5 179.0v77.9M896.5 168.9v98.1M899.5 165.6v104.8M902.5 165.1v105.8M905.5 166.7v102.5M908.5 158.0v120.0M911.5 168.5v98.9M914.5 167.8v100.4M917.5 167.5v101.1M920.5 174.3v87.5M923.5 180.0v76.1M926.5 184.3v67.4M929.5 193.5v49.0M932.5 209.3v17.3M935.5 212.0v12.0M938.5 214.8v6.4M941.5 216.1v3.8M944.5 215.9v4.2M947.5 214.1v7.8M950.5 205.1v25.8M953.5 198.8v38.4M956.5 199.1v37.8M959.5 203.1v29.7M962.5 208.2v19.7M965.5 207.5v20.9M968.5 211.1v13.8M971.5 209.6v16.8M974.5 211.1v13.8M977.5 212.5v11.0M980.5 211.4v13.3M983.5 204.7v26.7M986.5 201.4v33.2M989.5 198.0v40.0M992.5 194.1v47.9M995.5 192.5v50.9M998.5 192.0v51.9M1001.5 192.4v51.2M1004.5 188.9v58.3M1007.5 190.1v55.8M1010.5 192.7v50.6M1013.5 191.6v52.7M1016.5 191.4v53.2M1019.5 191.6v52.9M1022.5 192.2v51.7M1025.5 191.6v52.9M1028.5 198.1v39.8M1031.5 203.5v29.0M1034.5 211.0v14.1M1037.5 214.5v7.0M1040.5 215.7v4.5M1043.5 216.6v2.7M1046.5 216.8v2.4M1049.5 216.8v2.4M1052.5 216.8v2.4M1055.5 216.8v2.4M1058.5 216.8v2.4M1061.5 216.8v2.4M1064.5 216.8v2.4M1067.5 216.8v2.4M1070.5 216.8v2.4" stroke="#FFC283" stroke-width="1.9" stroke-linecap="round"/>
+<path d="M59.5 216.8v2.4M62.5 216.8v2.4M65.5 216.8v2.4M68.5 216.8v2.4M71.5 216.8v2.4M74.5 216.8v2.4M77.5 216.8v2.4M80.5 216.8v2.4M83.5 216.8v2.4M86.5 216.8v2.4M89.5 216.8v2.4M92.5 216.8v2.4M95.5 216.8v2.4M98.5 215.7v4.6M101.5 213.2v9.6M104.5 211.4v13.2M107.5 207.4v21.2M110.5 204.4v27.3M113.5 203.6v28.9M446.5 216.8v2.4M449.5 216.8v2.4M452.5 216.8v2.4M455.5 216.8v2.4M458.5 216.8v2.4M461.5 216.8v2.4M464.5 216.8v2.4M467.5 216.8v2.4M470.5 216.8v2.4M473.5 216.8v2.4M476.5 216.8v2.4M479.5 216.8v2.4M482.5 216.8v2.4M485.5 216.8v2.4M488.5 216.8v2.4M491.5 216.8v2.4M494.5 216.8v2.4M497.5 216.8v2.4M500.5 216.8v2.4M503.5 216.8v2.4M506.5 216.8v2.4M509.5 216.8v2.4M512.5 216.8v2.4M515.5 216.8v2.4M518.5 216.8v2.4M521.5 216.8v2.4M524.5 216.8v2.4M527.5 216.8v2.4M530.5 216.8v2.4M533.5 216.8v2.4M536.5 216.8v2.4M539.5 216.8v2.4M542.5 216.8v2.4M545.5 216.8v2.4M548.5 216.8v2.4M551.5 216.8v2.4M554.5 216.8v2.4M557.5 216.8v2.4M560.5 216.8v2.4M563.5 216.8v2.4M566.5 216.8v2.4M569.5 216.8v2.4M572.5 216.8v2.4M575.5 216.8v2.4M578.5 214.1v7.8M581.5 199.0v37.9M1073.5 216.8v2.4M1076.5 216.8v2.4M1079.5 216.8v2.4M1082.5 216.8v2.4M1085.5 216.8v2.4M1088.5 216.8v2.4M1091.5 216.8v2.4M1094.5 216.8v2.4M1097.5 216.8v2.4M1100.5 216.8v2.4M1103.5 216.8v2.4M1106.5 216.8v2.4M1109.5 216.8v2.4M1112.5 216.8v2.4M1115.5 216.8v2.4M1118.5 216.8v2.4M1121.5 216.8v2.4M1124.5 216.8v2.4" stroke="#627689" stroke-width="1.9" stroke-linecap="round"/>
+<text x="280.1" y="166" font-size="16" fill="#6CE5BD" font-family="Consolas, DejaVu Sans Mono, monospace" text-anchor="middle" font-weight="700" letter-spacing="0">A</text>
+<text x="58.0" y="368" font-size="24" fill="#6CE5BD" font-family="Consolas, DejaVu Sans Mono, monospace" text-anchor="start" font-weight="700" letter-spacing="0">A</text>
+<text x="92.0" y="368" font-size="20" fill="#F3F7FC" font-family="Consolas, DejaVu Sans Mono, monospace" text-anchor="start" font-weight="600" letter-spacing="0">0.160 – 1.088 s</text>
+<text x="58.0" y="403" font-size="17" fill="#C0CCDB" font-family="Segoe UI, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" font-weight="400" letter-spacing="0">TinyAudioCNN   自然对话概率</text>
+<text x="304.0" y="403" font-size="19" fill="#6CE5BD" font-family="Consolas, DejaVu Sans Mono, monospace" text-anchor="start" font-weight="700" letter-spacing="0">0.9481</text>
+<text x="827.0" y="166" font-size="16" fill="#FFC283" font-family="Consolas, DejaVu Sans Mono, monospace" text-anchor="middle" font-weight="700" letter-spacing="0">B</text>
+<text x="602.0" y="368" font-size="24" fill="#FFC283" font-family="Consolas, DejaVu Sans Mono, monospace" text-anchor="start" font-weight="700" letter-spacing="0">B</text>
+<text x="636.0" y="368" font-size="20" fill="#F3F7FC" font-family="Consolas, DejaVu Sans Mono, monospace" text-anchor="start" font-weight="600" letter-spacing="0">1.472 – 2.848 s</text>
+<text x="602.0" y="403" font-size="17" fill="#C0CCDB" font-family="Segoe UI, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" font-weight="400" letter-spacing="0">TinyAudioCNN   自然对话概率</text>
+<text x="848.0" y="403" font-size="19" fill="#FFC283" font-family="Consolas, DejaVu Sans Mono, monospace" text-anchor="start" font-weight="700" letter-spacing="0">0.3781</text>
+<path d="M570.0 351L570.0 451" stroke="#304052" stroke-width="1"/>
+<text x="58.0" y="439" font-size="18" fill="#F3F7FC" font-family="Segoe UI, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" font-weight="600" letter-spacing="0">通过过滤，送入 CAM++ 提取 192 维声纹</text>
+<text x="602.0" y="439" font-size="18" fill="#F3F7FC" font-family="Segoe UI, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" font-weight="600" letter-spacing="0">低于 0.40，过滤该段并跳过声纹比对</text>
+<path d="M58.0 468L1126.0 468" stroke="#304052" stroke-width="1"/>
+<text x="58.0" y="511" font-size="18" fill="#F3F7FC" font-family="Segoe UI, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" font-weight="600" letter-spacing="0">片段 A 与注册模板</text>
+<text x="58.0" y="565" font-size="45" fill="#6CE5BD" font-family="Consolas, DejaVu Sans Mono, monospace" text-anchor="start" font-weight="700" letter-spacing="0">0.714</text>
+<text x="201.0" y="561" font-size="21" fill="#6CE5BD" font-family="Segoe UI, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" font-weight="600" letter-spacing="0">匹配</text>
+<text x="58.0" y="598" font-size="16" fill="#C0CCDB" font-family="Segoe UI, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" font-weight="400" letter-spacing="0">余弦相似度</text>
+<rect x="370.0" y="542" width="284.3" height="9" fill="#819AB3"/>
+<text x="513.6" y="521" font-size="17" fill="#F3F7FC" font-family="Segoe UI, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="middle" font-weight="500" letter-spacing="0">不匹配</text>
+<rect x="657.3" y="542" width="178.4" height="9" fill="#FFC283"/>
+<text x="748.0" y="521" font-size="17" fill="#F3F7FC" font-family="Segoe UI, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="middle" font-weight="500" letter-spacing="0">人工复核</text>
+<rect x="838.7" y="542" width="284.3" height="9" fill="#6CE5BD"/>
+<text x="982.4" y="521" font-size="17" fill="#F3F7FC" font-family="Segoe UI, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="middle" font-weight="500" letter-spacing="0">匹配</text>
+<text x="370.0" y="583" font-size="15" fill="#C0CCDB" font-family="Consolas, DejaVu Sans Mono, monospace" text-anchor="middle" font-weight="400" letter-spacing="0">≤ 0</text>
+<text x="657.3" y="583" font-size="15" fill="#C0CCDB" font-family="Consolas, DejaVu Sans Mono, monospace" text-anchor="middle" font-weight="400" letter-spacing="0">0.38</text>
+<text x="838.7" y="583" font-size="15" fill="#C0CCDB" font-family="Consolas, DejaVu Sans Mono, monospace" text-anchor="middle" font-weight="400" letter-spacing="0">0.62</text>
+<text x="1126.0" y="583" font-size="15" fill="#C0CCDB" font-family="Consolas, DejaVu Sans Mono, monospace" text-anchor="middle" font-weight="400" letter-spacing="0">1.00</text>
+<circle cx="909.9" cy="546" r="10" fill="#111D30" stroke="#F3F7FC" stroke-width="3"/>
+</svg>

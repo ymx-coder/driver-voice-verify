@@ -1,0 +1,292 @@
+"""司机声纹注册、录音核验和人工复核 API，模型只在服务启动时加载。"""
+
+from __future__ import annotations
+
+import hmac
+import time
+import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
+from functools import partial
+from typing import Annotated, Any, Literal
+
+from anyio import CapacityLimiter, to_thread
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, Request, UploadFile
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field, TypeAdapter, ValidationError
+
+from driver_voice_verify.config import Settings, get_settings
+from driver_voice_verify.exceptions import VoiceVerifyError
+from driver_voice_verify.logging_utils import setup_logging
+from driver_voice_verify.schemas import (
+    EnrollDriverResponse,
+    RecordingVerificationResponse,
+    ReviewTicket,
+    SpeechInterval,
+)
+from driver_voice_verify.verification import DriverVoiceVerificationPipeline
+
+
+@dataclass
+class VerifyTelemetry:
+    requests_total: int = 0
+    verifications_total: int = 0
+    manual_reviews_created: int = 0
+    filtered_segments_total: int = 0
+    latencies_ms: list[float] = field(default_factory=list)
+
+    def snapshot(self) -> dict[str, Any]:
+        avg_lat = (
+            round(sum(self.latencies_ms) / len(self.latencies_ms), 2) if self.latencies_ms else 0.0
+        )
+        return {
+            "requests_total": self.requests_total,
+            "verifications_total": self.verifications_total,
+            "manual_reviews_created": self.manual_reviews_created,
+            "filtered_segments_total": self.filtered_segments_total,
+            "avg_latency_ms": avg_lat,
+        }
+
+
+class ResolveReviewRequest(BaseModel):
+    resolution: Literal["CONFIRMED_MATCH", "CONFIRMED_MISMATCH"]
+    reviewer_id: str = Field(..., min_length=2, max_length=64)
+
+
+def create_app(
+    *,
+    settings: Settings | None = None,
+    pipeline: DriverVoiceVerificationPipeline | None = None,
+) -> FastAPI:
+    """创建应用。测试可以注入临时模板库和指定的核验管线。"""
+    cfg = settings or (pipeline.settings if pipeline else get_settings())
+    logger = setup_logging(cfg.log_level)
+    # 延迟模型加载与 SQLite 建表，导入应用工厂不访问驾驶员数据库。
+    pipe: DriverVoiceVerificationPipeline
+    limiter: CapacityLimiter
+    spans = TypeAdapter(list[SpeechInterval])
+    telemetry = VerifyTelemetry()
+
+    @asynccontextmanager
+    async def lifespan(app_instance: FastAPI) -> AsyncIterator[None]:
+        nonlocal pipe, limiter
+        limiter = CapacityLimiter(cfg.inference_concurrency)
+        pipe = pipeline or await to_thread.run_sync(
+            partial(DriverVoiceVerificationPipeline, settings=cfg)
+        )
+        app_instance.state.pipeline = pipe
+        app_instance.state.ready = True
+        logger.info(
+            "声纹核验服务启动 | filter_loaded=%s | vad=%s | campp=%s | review_llm=%s",
+            pipe.filter_weights_loaded,
+            pipe.vad.mode,
+            pipe.campp.mode,
+            pipe.review_llm.mode,
+        )
+        try:
+            yield
+        finally:
+            app_instance.state.ready = False
+
+    app = FastAPI(
+        title="网约车司机声纹核验与导航播报过滤服务",
+        version="0.1.0",
+        description="录音逐段比对，灰区进入人工复核队列。实际阈值与模型见 /readyz。",
+        lifespan=lifespan,
+    )
+    app.state.ready = False
+    app.state.telemetry = telemetry
+
+    @app.middleware("http")
+    async def trace_middleware(request: Request, call_next: Any) -> Any:
+        if not app.state.ready and request.url.path != "/healthz":
+            return JSONResponse(status_code=503, content={"ready": False})
+        request_id = request.headers.get("X-Request-ID") or f"vreq-{uuid.uuid4().hex[:10]}"
+        request.state.request_id = request_id
+        telemetry.requests_total += 1
+        t0 = time.perf_counter()
+        response = await call_next(request)
+        elapsed_ms = (time.perf_counter() - t0) * 1000.0
+        telemetry.latencies_ms.append(elapsed_ms)
+        if len(telemetry.latencies_ms) > 500:
+            del telemetry.latencies_ms[:-500]
+        response.headers["X-Request-ID"] = request_id
+        response.headers["X-Process-Time-Ms"] = f"{elapsed_ms:.2f}"
+        return response
+
+    @app.exception_handler(VoiceVerifyError)
+    async def handle_domain_error(request: Request, exc: VoiceVerifyError) -> JSONResponse:
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={
+                "error_code": exc.error_code,
+                "message": exc.message,
+                "details": exc.details,
+                "request_id": getattr(request.state, "request_id", "unknown"),
+            },
+        )
+
+    @app.exception_handler(Exception)
+    async def handle_unexpected(request: Request, exc: Exception) -> JSONResponse:
+        logger.exception("未捕获异常: %s", exc)
+        return JSONResponse(
+            status_code=500,
+            content={
+                "error_code": "INTERNAL_SERVER_ERROR",
+                "message": "声纹服务内部异常，请联系运维人员并附带 request_id。",
+                "request_id": getattr(request.state, "request_id", "unknown"),
+            },
+        )
+
+    def require_api_auth(authorization: str | None = Header(default=None)) -> None:
+        expected = cfg.api_auth_token.strip()
+        if not expected:
+            return
+        if not authorization or not authorization.lower().startswith("bearer "):
+            raise HTTPException(status_code=401, detail="缺少 Bearer API 认证令牌。")
+        provided = authorization.split(" ", 1)[1].strip()
+        if not hmac.compare_digest(provided, expected):
+            raise HTTPException(status_code=401, detail="API 认证令牌无效。")
+
+    AuthDep = Depends(require_api_auth)
+
+    @app.get("/healthz", tags=["ops"])
+    async def healthz() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @app.get("/readyz", tags=["ops"])
+    async def readyz() -> dict[str, Any]:
+        return {
+            "ready": bool(app.state.ready),
+            "filter_weights_loaded": pipe.filter_weights_loaded,
+            "vad_mode": pipe.vad.mode,
+            "campp_mode": pipe.campp.mode,
+            "review_llm_mode": pipe.review_llm.mode,
+            "audio_decoder_backend": cfg.audio_decoder_backend,
+            "thresholds_source": pipe.thresholds_source,
+            "filter_threshold": cfg.filter_threshold,
+            "encoder_id": pipe.campp.encoder_id,
+            "auth_enabled": bool(cfg.api_auth_token.strip()),
+            "template_encryption_enabled": pipe.store.encryption_enabled,
+            "thresholds": {
+                "reject": pipe.reject_threshold,
+                "accept": pipe.accept_threshold,
+            },
+        }
+
+    @app.get("/metrics", tags=["ops"])
+    async def metrics() -> dict[str, Any]:
+        return {"service": "driver-voice-verify", **telemetry.snapshot()}
+
+    async def read_audio(file: UploadFile, remaining: int) -> bytes:
+        data = await file.read(remaining + 1)
+        if len(data) > remaining:
+            raise HTTPException(status_code=413, detail="单次请求音频总量超过上限。")
+        return data
+
+    max_bytes = int(cfg.max_audio_file_mb * 1024 * 1024)
+
+    @app.post(
+        "/api/v1/drivers/enroll",
+        response_model=EnrollDriverResponse,
+        tags=["voiceprint"],
+        dependencies=[AuthDep],
+    )
+    async def api_enroll_driver(
+        driver_id: Annotated[str, Form(min_length=2, max_length=64)],
+        files: Annotated[list[UploadFile], File(...)],
+    ) -> EnrollDriverResponse:
+        items: list[tuple[str, bytes]] = []
+        remaining = max_bytes
+        for f in files:
+            raw = await read_audio(f, remaining)
+            items.append((f.filename or "enroll.wav", raw))
+            remaining -= len(raw)
+        return await to_thread.run_sync(
+            pipe.enroll_driver_from_bytes, driver_id, items, limiter=limiter
+        )
+
+    @app.delete("/api/v1/drivers/{driver_id}", tags=["voiceprint"], dependencies=[AuthDep])
+    def api_delete_driver(driver_id: str) -> dict[str, Any]:
+        deleted = pipe.store.delete_driver(driver_id)
+        if not deleted:
+            raise HTTPException(status_code=404, detail=f"司机声纹模板不存在: {driver_id}")
+        return {"driver_id": driver_id, "deleted": True}
+
+    @app.post(
+        "/api/v1/verify/recording",
+        response_model=RecordingVerificationResponse,
+        tags=["voiceprint"],
+        dependencies=[AuthDep],
+    )
+    async def api_verify_recording(
+        driver_id: Annotated[str, Form(min_length=2, max_length=64)],
+        file: Annotated[UploadFile, File(...)],
+        overlap_intervals: Annotated[
+            str, Form(description="上游标记的多人重叠区间 JSON，单位为秒", max_length=16384)
+        ] = "[]",
+    ) -> RecordingVerificationResponse:
+        try:
+            overlaps = spans.validate_json(overlap_intervals)
+        except ValidationError as exc:
+            raise HTTPException(
+                status_code=422, detail="重叠区间应为包含 start_sec 与 end_sec 的 JSON 数组。"
+            ) from exc
+        if any(iv.end_sec > cfg.max_audio_duration_seconds + 0.05 for iv in overlaps):
+            raise HTTPException(status_code=422, detail="重叠区间超出录音时长上限。")
+        raw = await read_audio(file, max_bytes)
+        # 解码、PyTorch/ONNX 推理和 SQLite I/O 都在有界工作线程内运行。
+        # 调用方断开时仍等待当前任务完成，避免提前释放并发名额。
+        result = await to_thread.run_sync(
+            partial(
+                pipe.verify_recording_bytes,
+                driver_id=driver_id,
+                raw_bytes=raw,
+                filename=file.filename or "recording.wav",
+                overlap_intervals=overlaps,
+            ),
+            limiter=limiter,
+        )
+        telemetry.verifications_total += 1
+        telemetry.filtered_segments_total += result.filtered_out_count
+        telemetry.manual_reviews_created += sum(
+            1 for seg in result.segments if seg.decision == "MANUAL_REVIEW"
+        )
+        return result
+
+    @app.get(
+        "/api/v1/reviews",
+        response_model=list[ReviewTicket],
+        tags=["manual-review"],
+        dependencies=[AuthDep],
+    )
+    def api_list_reviews(
+        status: str | None = Query(default="PENDING"),
+        limit: int = Query(default=50, ge=1, le=200),
+    ) -> list[ReviewTicket]:
+        return pipe.store.list_review_tickets(status=status, limit=limit)
+
+    @app.post(
+        "/api/v1/reviews/{ticket_id}/resolve",
+        response_model=ReviewTicket,
+        tags=["manual-review"],
+        dependencies=[AuthDep],
+    )
+    def api_resolve_review(
+        ticket_id: str,
+        body: ResolveReviewRequest,
+    ) -> ReviewTicket:
+        resolved = pipe.store.resolve_review_ticket(
+            ticket_id=ticket_id,
+            resolution=body.resolution,
+            reviewer_id=body.reviewer_id,
+        )
+        if resolved is None:
+            raise HTTPException(status_code=404, detail=f"复核工单不存在: {ticket_id}")
+        return resolved
+
+    return app
+
+
+app = create_app()

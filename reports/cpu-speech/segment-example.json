@@ -1,0 +1,32 @@
+{
+  "sample": "zh-001.wav",
+  "reference": "zh-reference.wav",
+  "source": "Microsoft Huihui Desktop",
+  "sampling_rate": 16000,
+  "duration_seconds": 3.0,
+  "filter_threshold": 0.4,
+  "speaker_thresholds": [
+    0.38,
+    0.62
+  ],
+  "segments": [
+    {
+      "start_sec": 0.16,
+      "end_sec": 1.088,
+      "natural_speech_prob": 0.9481,
+      "passed_broadcast_filter": true,
+      "cosine_similarity": 0.7141453623771667,
+      "decision": "ACCEPT_MATCH",
+      "template_updated": false
+    },
+    {
+      "start_sec": 1.472,
+      "end_sec": 2.848,
+      "natural_speech_prob": 0.3781,
+      "passed_broadcast_filter": false,
+      "cosine_similarity": null,
+      "decision": "FILTERED_NON_TARGET",
+      "template_updated": false
+    }
+  ]
+}

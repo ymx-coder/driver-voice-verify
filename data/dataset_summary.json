@@ -1,0 +1,34 @@
+{
+  "generated_at_utc": "2026-12-31T07:22:19.894860+00:00",
+  "data_source": {
+    "natural_speech": "shenyunhang/AISHELL-1 (Apache-2.0, 120 real Mandarin Chinese speakers, 16kHz mono WAV)",
+    "navigation_broadcast": "Microsoft Edge Neural TTS (14 distinct Chinese neural voices, strictly split across train/val/cal/test)",
+    "cabin_noise": "Matched-SNR (6-18 dB) identical road+engine+HVAC cabin background noise across all classes (zero SNR shortcut)",
+    "audio_root": "D:\\workspace\\driver-voice\\public_audio_clips"
+  },
+  "generation_seconds": 291.36,
+  "integrity": {
+    "total_segments": 5973,
+    "split_counts": {
+      "train": 3473,
+      "val": 750,
+      "cal": 750,
+      "test": 1000
+    },
+    "speakers_per_split": {
+      "train": 77,
+      "val": 18,
+      "cal": 18,
+      "test": 21
+    },
+    "recordings_per_split": {
+      "train": 1793,
+      "val": 264,
+      "cal": 264,
+      "test": 452
+    },
+    "speaker_leakage_pairs": 0,
+    "recording_leakage_pairs": 0
+  },
+  "sample_wavs_count": 120
+}

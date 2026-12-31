@@ -1,0 +1,335 @@
+"""训练导航播报过滤模型，可选训练本地演示编码器。
+
+训练集用于梯度更新、类别均衡、频谱增强和白化统计。验证集用于选模
+与选择播报阈值。声纹阈值在 run_eval.py 中单独用校准集确定。
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+import torch
+import torch.nn as nn
+from torch.utils.data import DataLoader
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+SRC_DIR = PROJECT_ROOT / "src"
+if str(SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(SRC_DIR))
+
+from driver_voice_verify.config import get_settings  # noqa: E402
+from driver_voice_verify.data import (  # noqa: E402
+    LogMelFilterDataset,
+    SpeakerLogMelDataset,
+    build_balanced_sampler,
+)
+from driver_voice_verify.data.corpus import load_dataset  # noqa: E402
+from driver_voice_verify.models import (  # noqa: E402
+    CosineMarginClassifier,
+    LightCAMPlusPlusEncoder,
+    TinyAudioCNN,
+    count_parameters,
+    count_residual_blocks,
+    save_fp32_checkpoint,
+)
+from driver_voice_verify.schemas import SegmentMetadata  # noqa: E402
+from driver_voice_verify.verification import (  # noqa: E402
+    build_driver_verification_pairs,
+    compute_eer,
+)
+
+
+def train_tiny_audio_cnn(
+    *,
+    segments: list[SegmentMetadata],
+    features: np.ndarray,
+    checkpoint_path: Path,
+    epochs: int = 6,
+    batch_size: int = 128,
+    lr: float = 2.0e-3,
+    seed: int = 42,
+) -> dict[str, object]:
+    """训练含 8 个残差块的 TinyAudioCNN 导航播报过滤模型。"""
+    torch.manual_seed(seed)
+    np.random.seed(seed)
+    t0 = time.perf_counter()
+
+    train_idx = [i for i, s in enumerate(segments) if s.split == "train"]
+    val_idx = [i for i, s in enumerate(segments) if s.split == "val"]
+
+    train_x = features[train_idx].astype(np.float32)
+    train_y = np.array([segments[i].is_natural_speech for i in train_idx], dtype=np.int64)
+    val_x = features[val_idx].astype(np.float32)
+    val_y = np.array([segments[i].is_natural_speech for i in val_idx], dtype=np.int64)
+
+    # 仅对训练集做类别均衡采样与 SpecAugment 频谱增强
+    train_ds = LogMelFilterDataset(train_x, train_y, augment=True, seed=seed)
+    val_ds = LogMelFilterDataset(val_x, val_y, augment=False, seed=seed)
+    sampler = build_balanced_sampler(train_y, seed=seed)
+
+    train_loader = DataLoader(train_ds, batch_size=batch_size, sampler=sampler, num_workers=0)
+    val_loader = DataLoader(val_ds, batch_size=128, shuffle=False, num_workers=0)
+
+    model = TinyAudioCNN(dropout=0.30)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-3)
+    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs)
+    criterion = nn.CrossEntropyLoss(label_smoothing=0.05)
+
+    best_val_score = -1.0
+    best_val_thr = 0.50
+    best_state: dict[str, torch.Tensor] | None = None
+    history: list[dict[str, float]] = []
+
+    for epoch in range(1, epochs + 1):
+        model.train()
+        total_loss = 0.0
+        n_batches = 0
+        for bx, by in train_loader:
+            optimizer.zero_grad()
+            logits = model(bx)
+            loss = criterion(logits, by)
+            loss.backward()
+            optimizer.step()
+            total_loss += float(loss.item())
+            n_batches += 1
+        scheduler.step()
+
+        model.eval()
+        val_probs_list: list[float] = []
+        val_trues: list[int] = []
+        with torch.no_grad():
+            for bx, by in val_loader:
+                probs = model.predict_natural_speech_prob(bx)
+                val_probs_list.extend(probs.tolist())
+                val_trues.extend(by.tolist())
+
+        vprob = np.array(val_probs_list)
+        vt = np.array(val_trues)
+        # 仅在验证集上搜索平衡准确率最优的过滤概率阈值（测试集完全不参与）
+        ep_best_bal = -1.0
+        ep_best_thr = 0.50
+        ep_nat_rec = 0.0
+        ep_flt_rec = 0.0
+        for thr in np.linspace(0.30, 0.75, 19):
+            vp = (vprob >= thr).astype(np.int64)
+            nr = float(np.mean(vp[vt == 1] == 1))
+            fr = float(np.mean(vp[vt == 0] == 0))
+            bal = 0.5 * (nr + fr)
+            if bal > ep_best_bal:
+                ep_best_bal = bal
+                ep_best_thr = float(thr)
+                ep_nat_rec = nr
+                ep_flt_rec = fr
+
+        history.append(
+            {
+                "epoch": float(epoch),
+                "train_loss": round(total_loss / max(n_batches, 1), 4),
+                "val_natural_recall": round(ep_nat_rec, 4),
+                "val_nontarget_filter": round(ep_flt_rec, 4),
+                "val_balanced_acc": round(ep_best_bal, 4),
+                "val_best_threshold": round(ep_best_thr, 3),
+            }
+        )
+        print(
+            f"[TinyAudioCNN] epoch {epoch}/{epochs} | loss={total_loss / max(n_batches, 1):.4f} "
+            f"| val_nat_recall={ep_nat_rec:.4f} | val_filter={ep_flt_rec:.4f} | thr={ep_best_thr:.2f}",
+            flush=True,
+        )
+        if ep_best_bal > best_val_score:
+            best_val_score = ep_best_bal
+            best_val_thr = ep_best_thr
+            best_state = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
+
+    assert best_state is not None
+    model.load_state_dict(best_state)
+    fp32_mb = save_fp32_checkpoint(model, checkpoint_path)
+    return {
+        "residual_blocks": count_residual_blocks(model),
+        "param_count": count_parameters(model),
+        "fp32_checkpoint_mb": round(fp32_mb, 3),
+        "best_val_balanced_acc": round(best_val_score, 4),
+        "val_tuned_filter_threshold": round(best_val_thr, 4),
+        "train_seconds": round(time.perf_counter() - t0, 2),
+        "history": history,
+    }
+
+
+def train_local_campp_encoder(
+    *,
+    segments: list[SegmentMetadata],
+    features: np.ndarray,
+    checkpoint_path: Path,
+    epochs: int = 24,
+    batch_size: int = 64,
+    lr: float = 2.5e-3,
+    seed: int = 100,
+) -> dict[str, object]:
+    """仅使用训练集自然对话说话人训练本地 192 维声纹编码器，并仅在验证集上按 EER 选模。"""
+    torch.manual_seed(seed)
+    np.random.seed(seed)
+    t0 = time.perf_counter()
+
+    # 严格仅取 train 集内的自然对话训练，val 集自然对话选模（cal/test 完全隔离）
+    train_nat_idx = [
+        i for i, s in enumerate(segments) if s.split == "train" and s.is_natural_speech == 1
+    ]
+    val_nat_idx = [
+        i for i, s in enumerate(segments) if s.split == "val" and s.is_natural_speech == 1
+    ]
+    train_speakers = sorted({segments[i].speaker_id for i in train_nat_idx})
+    spk_to_id = {spk: idx for idx, spk in enumerate(train_speakers)}
+
+    train_x = features[train_nat_idx].astype(np.float32)
+    train_y = np.array([spk_to_id[segments[i].speaker_id] for i in train_nat_idx], dtype=np.int64)
+    val_x = torch.from_numpy(features[val_nat_idx].astype(np.float32)).unsqueeze(1)
+    val_spks = [segments[i].speaker_id for i in val_nat_idx]
+    val_roles = [segments[i].speaker_role for i in val_nat_idx]
+
+    ds = SpeakerLogMelDataset(train_x, train_y, augment=True, seed=seed)
+    loader = DataLoader(ds, batch_size=batch_size, shuffle=True, num_workers=0, drop_last=False)
+
+    encoder = LightCAMPlusPlusEncoder(n_mels=features.shape[1], embedding_dim=192)
+    head = CosineMarginClassifier(192, len(train_speakers), scale=22.0, margin=0.32)
+
+    optimizer = torch.optim.AdamW(
+        list(encoder.parameters()) + list(head.parameters()), lr=lr, weight_decay=2e-4
+    )
+    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs)
+    criterion = nn.CrossEntropyLoss()
+
+    last_loss = 0.0
+    best_val_eer = 1.0
+    best_state: dict[str, torch.Tensor] | None = None
+
+    for epoch in range(1, epochs + 1):
+        encoder.train()
+        head.train()
+        running = 0.0
+        steps = 0
+        for bx, by in loader:
+            optimizer.zero_grad()
+            emb = encoder(bx)
+            logits = head(emb, by)
+            loss = criterion(logits, by)
+            loss.backward()
+            optimizer.step()
+            running += float(loss.item())
+            steps += 1
+        scheduler.step()
+        last_loss = running / max(steps, 1)
+
+        if (epoch >= 8 and epoch % 2 == 0) or epoch == epochs:
+            encoder.eval()
+            with torch.no_grad():
+                val_embs = encoder(val_x).cpu().numpy().astype(np.float32)
+            scores, labels, _ = build_driver_verification_pairs(
+                val_embs,
+                val_spks,
+                val_roles,
+                enroll_utts_per_driver=4,
+                recording_ids=[segments[i].recording_id for i in val_nat_idx],
+            )
+            val_eer, _ = compute_eer(scores, labels)
+            if val_eer < best_val_eer:
+                best_val_eer = val_eer
+                best_state = {k: v.detach().cpu().clone() for k, v in encoder.state_dict().items()}
+            print(
+                f"[CAM++Local192] epoch {epoch}/{epochs} | loss={last_loss:.4f} | val_eer={val_eer * 100:.2f}%",
+                flush=True,
+            )
+        elif epoch in (1, 4):
+            print(f"[CAM++Local192] epoch {epoch}/{epochs} | loss={last_loss:.4f}", flush=True)
+
+    if best_state is not None:
+        encoder.load_state_dict(best_state)
+
+    # 严格仅用训练集语音拟合均值与正则化 ZCA 白化矩阵，消除嵌入空间各向异性偏移
+    encoder.eval()
+    encoder.cohort_mean.zero_()
+    encoder.whitening_matrix.copy_(torch.eye(192, dtype=torch.float32))
+    with torch.no_grad():
+        train_raw_embs: list[torch.Tensor] = []
+        train_tensor = torch.from_numpy(train_x).unsqueeze(1)
+        for start in range(0, len(train_x), 128):
+            train_raw_embs.append(encoder.raw_embedding(train_tensor[start : start + 128]))
+        raw_mat = torch.cat(train_raw_embs, dim=0).cpu().numpy().astype(np.float64)
+        mu = raw_mat.mean(axis=0)
+        centered = raw_mat - mu[None, :]
+        cov = (centered.T @ centered) / max(len(centered), 1)
+        eigvals, eigvecs = np.linalg.eigh(cov)
+        reg_scale = 0.15 * float(np.mean(eigvals))
+        inv_sqrt = 1.0 / np.sqrt(np.maximum(eigvals, 0.0) + max(reg_scale, 1e-6))
+        whitening = (eigvecs * inv_sqrt[None, :]) @ eigvecs.T
+        encoder.cohort_mean.copy_(torch.from_numpy(mu.astype(np.float32)))
+        encoder.whitening_matrix.copy_(torch.from_numpy(whitening.astype(np.float32)))
+
+    checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
+    torch.save(
+        {k: v.detach().cpu().float() for k, v in encoder.state_dict().items()}, checkpoint_path
+    )
+    return {
+        "train_speakers_count": len(train_speakers),
+        "train_utterances_count": len(train_nat_idx),
+        "embedding_dim": 192,
+        "final_train_loss": round(last_loss, 4),
+        "best_val_eer_pct": round(best_val_eer * 100.0, 3),
+        "checkpoint_mb": round(checkpoint_path.stat().st_size / 1_000_000.0, 3),
+        "train_seconds": round(time.perf_counter() - t0, 2),
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="训练 TinyAudioCNN 与本地 192 维声纹编码器")
+    parser.add_argument("--data-dir", type=Path, default=PROJECT_ROOT / "data")
+    parser.add_argument("--checkpoints-dir", type=Path, default=PROJECT_ROOT / "checkpoints")
+    parser.add_argument("--filter-epochs", type=int, default=6)
+    parser.add_argument("--speaker-epochs", type=int, default=24)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--speaker-only", action="store_true", help="只训练本地演示编码器")
+    mode.add_argument(
+        "--filter-only", action="store_true", help="仅训练播报过滤模型，适配预训练 CAM++"
+    )
+    args = parser.parse_args()
+    if min(args.filter_epochs, args.speaker_epochs) < 1:
+        parser.error("训练轮数必须为正整数")
+
+    torch.set_num_threads(min(16, max(4, (os.cpu_count() or 8) // 2)))
+    settings = get_settings()
+    segments, features = load_dataset(args.data_dir)
+
+    summary_path = args.checkpoints_dir / "train_summary.json"
+    existing_summary = (
+        json.loads(summary_path.read_text(encoding="utf-8")) if summary_path.exists() else {}
+    )
+    summary = {**existing_summary, "sample_rate": settings.sample_rate}
+    if not args.speaker_only:
+        summary["tiny_audio_cnn"] = train_tiny_audio_cnn(
+            segments=segments,
+            features=features,
+            checkpoint_path=args.checkpoints_dir / "tiny_audio_cnn.pt",
+            epochs=args.filter_epochs,
+        )
+    if not args.filter_only:
+        summary["campp_local_encoder"] = train_local_campp_encoder(
+            segments=segments,
+            features=features,
+            checkpoint_path=args.checkpoints_dir / "campp_local_192.pt",
+            epochs=args.speaker_epochs,
+        )
+    args.checkpoints_dir.mkdir(parents=True, exist_ok=True)
+    summary_path.write_text(
+        json.dumps(summary, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    print(json.dumps(summary, ensure_ascii=False, indent=2))
+
+
+if __name__ == "__main__":
+    main()

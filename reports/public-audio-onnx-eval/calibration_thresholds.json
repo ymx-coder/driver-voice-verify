@@ -1,0 +1,10 @@
+{
+  "source_split": "cal",
+  "encoder_id": "campp_onnx:e6af4d4c444f3dab",
+  "reject_threshold": 0.4169,
+  "accept_threshold": 0.6369,
+  "calibration_far_at_accept_pct": 1.185,
+  "calibration_frr_at_reject_pct": 0.0,
+  "calibration_eer_pct": 1.037,
+  "calibration_manual_review_rate_pct": 50.167
+}
