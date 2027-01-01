@@ -17,6 +17,25 @@
 
 数据仅用于无录音工单路径在双 API 进程共享 MySQL 与 Redis 下的功能与一致性验证，不代表高并发压测吞吐、带音频推理耗时或生产多节点容灾能力。原始指标见 [metrics.json](metrics.json)，联调脚本见 [checks/workorder_services.py](../../checks/workorder_services.py)，后端编排见 [docker-compose.backend.yml](../../docker-compose.backend.yml)。
 
+## 镜像版本与复现边界
+
+此处报告记录的是本机实际运行的官方镜像：
+
+- `mysql:latest`，MySQL `26.10.0`，`mysql@sha256:fc2e8fbc84d4faa389a761fa6033df1b4a40b21b4dc50b69eb5c2a8b0ac8adc3`
+- `redis:latest`，Redis `8.12.2`，`redis@sha256:1a83f8503a70bf0197c8a1dbf96a12ade5954714e9170955cc6e9159431b7a71`
+
+Compose 默认使用 `latest`，标签可能随时间更新；需要确定性复跑时，在启动前分别设置 `WORKORDER_MYSQL_IMAGE` 和 `WORKORDER_REDIS_IMAGE` 为上述完整摘要引用。不要对已有数据卷直接进行未经验证的跨版本升级。
+
+## 最新镜像独立回归复验（2027-01-01）
+
+在另一套全新内部 Docker 网络中启动上述 MySQL、Redis 实例，使用只读源代码挂载和临时测试库，运行 `pytest` 8.4.2 / `pytest-asyncio` 0.26.0。首次定向 MySQL/Redis 测试 9/9 通过；全量复验发现多音轨日志测试依赖根 logger，而应用日志按设计关闭传播，改为捕获源 logger 后继续验证，保留实际音轨选择断言。另修复预训练权重测试的环境变量隔离问题，显式传入收集阶段的路径。
+
+- 最终 Docker 全量：**255 passed、2 skipped、0 failed**，44.62 秒。真实 MySQL、Redis 和 CAM++、Silero ONNX 均接入；模型测试使用本机只读权重，检查静音和 192 维单位范数嵌入，不代表识别准确率。
+- Docker 中缺少 Node 的两个前端用例，另在 Windows Node v26.15.1 实际复跑：**2 passed、0 failed**。
+- 合计 257 个不同用例均执行通过（两个环境分别覆盖，不宣称一次容器运行无跳过）。原有依赖与日志脱敏策略不变。
+
+模型文件 SHA-256：`campp.onnx` `e6af4d4c444f3dab01d991bb9b7d5af98eb979e329f6c8880a19d5553561ed25`；`silero_vad.onnx` `1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3`。
+
 ## 复跑
 
 使用 [docker-compose.yml](../../docker-compose.yml) 与 [docker-compose.backend.yml](../../docker-compose.backend.yml) 启动独立的 MySQL、Redis 及两个指向同一 `TRIP_MYSQL_URL` 与 `TRIP_REDIS_URL` 的 API 实例后，在包含 `httpx` 的环境中设置对应令牌并运行：

@@ -1,7 +1,7 @@
 # Use with docker-compose.yml. Only the API is published to the host.
 services:
   workorder-db:
-    image: ${WORKORDER_MYSQL_IMAGE:-mysql:8.4}
+    image: ${WORKORDER_MYSQL_IMAGE:-mysql:latest}
     environment:
       MYSQL_DATABASE: trip_review
       MYSQL_USER: workorders
@@ -17,7 +17,7 @@ services:
       start_period: 25s
 
   workorder-cache:
-    image: ${WORKORDER_REDIS_IMAGE:-redis:7.2-alpine}
+    image: ${WORKORDER_REDIS_IMAGE:-redis:latest}
     command: ["redis-server", "--save", "", "--appendonly", "no"]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]

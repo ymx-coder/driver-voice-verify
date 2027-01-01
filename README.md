@@ -254,7 +254,7 @@ Invoke-RestMethod http://127.0.0.1:8090/readyz
 
 检查`ready`、`filter_weights_loaded`和`template_encryption_enabled`。模型模式应为`silero_onnx`和`campp_onnx`。打开[复核台](http://127.0.0.1:8090/)，用复核员令牌加载队列。首次没有工单时，按下节创建一条缺录音的演示记录。
 
-如需启用独立的 MySQL InnoDB 工单库与 Redis 待办计数缓存，叠加 [docker-compose.backend.yml](docker-compose.backend.yml) 启动（仅 API 暴露到宿主机，MySQL 与 Redis 保留在 Compose 内部网络）：
+传统后端部署推荐叠加 [docker-compose.backend.yml](docker-compose.backend.yml)，启用独立的 MySQL InnoDB 工单库与 Redis 待办计数缓存（仅 API 暴露到宿主机，数据库与缓存留在 Compose 内部网络）。默认使用官方 `mysql:latest`、`redis:latest` 镜像，实际验证版本及镜像标识见[双实例联调报告](reports/workorder-services/README.md)；需要固定版本时可设置 `WORKORDER_MYSQL_IMAGE` 与 `WORKORDER_REDIS_IMAGE`。首次启用 MySQL 使用独立工单库，不自动迁移旧 SQLite 工单；原 SQLite 文件与声纹模板保持不动。
 
 ```powershell
 $env:WORKORDER_DB_PASSWORD = "<随机URL安全数据库口令>"
