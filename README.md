@@ -1,8 +1,10 @@
 # 网约车争议行程工单复核后端服务
 
-面向上游已标记的网约车身份争议，提供受理建单、待办查询、补核、人工结案与处理历史追溯的 FastAPI 后端。以 SQLite WAL 和事务维护工单状态，支持重复请求幂等、版本冲突检测及分角色访问。声纹比对只是可选辅助证据；缺录音时也能建单并进入人工复核流程。
+上游提交一条身份争议，服务按行程号建单。复核员从待办队列接手，申请补核、登记核验结果或转交处理。每次操作都保留版本、操作人和回执编号。没有录音也能走完整个流程，有授权录音时可附上逐段声纹比对结果。
 
-[快速开始](#快速开始) | [后端工程](#后端工程) | [并发实测](reports/workorder-concurrency-20270101/README.md) | [接口示例与数据准备](docs/integration.md) | [音频评测](#评测与结果) | [常见问题](#faq)
+FastAPI 默认使用 SQLite，支持将行程工单和凭据登记迁到独立的 MySQL 工单库，并可通过 Redis 缓存复核员待办总数。两种工单库使用同一套 API，切换配置不会自动搬迁历史数据。
+
+[快速开始](#快速开始) | [后端工程](#后端工程) | [SQLite 并发实测](reports/workorder-concurrency-20270101/README.md) | [双实例联调](reports/workorder-services/README.md) | [接入指南](docs/integration.md) | [音频评测](#评测与结果) | [常见问题](#faq)
 
 ## 背景与约束
 
@@ -27,12 +29,29 @@
 
 ## 架构总览
 
-FastAPI 提供业务系统与复核员接口，工单状态机负责处理流程，SQLite 持久化工单、证据引用、复核历史与注册模板。音频模块只在请求带录音时产生辅助线索；其线程额度与数据库操作分开限制。
+业务系统和复核员分别使用独立令牌。两类请求共用一套工单状态机。每次部署选择一个工单库，模板和片段级复核记录始终保存在 SQLite。
+
+```mermaid
+flowchart LR
+    A[业务系统] -->|建单| API[FastAPI]
+    R[复核员] -->|查队列、读详情、提交回执| API
+    API --> T[行程工单与状态校验]
+    T -->|默认| S[(SQLite WAL)]
+    T -->|可选| M[(MySQL InnoDB)]
+    API -->|有授权录音| V[语音检测、播报过滤、声纹比对]
+    V -->|读取模板| S
+    V -->|分段线索| T
+    API -->|查询待办总数| C[计数接口]
+    C -->|可选| D[(Redis)]
+    C -->|未命中或缓存故障| T
+    T -. 提交后使计数失效 .-> D
+```
 
 | 模块 | 输入和输出 | 实现 |
 | --- | --- | --- |
 | 请求入口 | 独立 Bearer Token、参数校验、幂等建单、查询与复核动作 | [API](src/driver_voice_verify/api/app.py) |
-| 工单领域与持久化 | 一行程一单、状态机、版本冲突、证据引用唯一性及分页 | [行程复核](src/driver_voice_verify/verification/trip_review.py) |
+| 行程工单 | 建单、校验状态与版本、登记凭据、读取可见待办 | [公共规则与 SQLite 实现](src/driver_voice_verify/verification/trip_review.py) · [MySQL 实现](src/driver_voice_verify/verification/mysql_trip_review.py) |
+| 待办计数 | 按工单库隔离缓存，写入成功后使旧计数失效 | [Redis 计数缓存](src/driver_voice_verify/verification/pending_count.py) |
 | 解码与分段 | 用PyAV解码音频，Silero VAD检测有人说话的时间区间 | [解码器](src/driver_voice_verify/audio/ffmpeg_decoder.py)和[区间处理](src/driver_voice_verify/audio/intervals.py) |
 | 播报过滤 | TinyAudioCNN根据声音的时频特征估算自然对话概率 | [分类模型](src/driver_voice_verify/models/tiny_audio_cnn.py) |
 | 说话人核验 | CAM++把语音编码为192维向量，与指定模板计算相似度 | [声纹适配器](src/driver_voice_verify/adapters/camplusplus.py) |
@@ -44,16 +63,18 @@ FastAPI 提供业务系统与复核员接口，工单状态机负责处理流程
 
 | 设计 | 当前实现与边界 |
 | --- | --- |
-| REST 与角色鉴权 | 业务接口验证独立 Bearer Token（缺失/无效返回 401），复核接口校验独立复核员凭据（失败返回 403）。 |
-| 幂等建单 | 原型以行程 ID 为主键，一行程一单；同字段重试返回已有单，冲突返回 409。进程内按行程串行减少冲突，数据库唯一约束是持久化兜底。 |
-| 状态流转与并发 | 待复核、等待补核、核验通过、已转交；事务与版本号共同约束更新，过期版本返回 409。证据/回执编号与状态同事务登记。 |
-| 持久化与查询 | SQLite WAL、BEGIN IMMEDIATE、分页与历史追溯；同一实例无需外部数据库服务。 |
-| 资源隔离 | AnyIO CapacityLimiter 分别限制推理线程（默认 2）及数据库线程（8），避免推理长期占用数据库任务额度。 |
-| 模板存储 | 加密模板的密钥派生放在事务外，实际写入时重新核对版本。音频缺失不影响工单受理。 |
+| 角色鉴权 | 配置两枚 Bearer 令牌后，业务接口认证失败返回 401，复核接口认证失败返回 403。服务端把操作人绑定到 `REVIEWER_ID`。 |
+| 幂等建单 | `trip_id` 是主键。重试时核对司机编号、触发来源、风险凭据和录音编号。四项一致返回原单，冲突返回 409。进程内按行程串行，MySQL 在不同实例同时首次建单时还会锁定并核对原单。 |
+| 事务与版本 | SQLite 使用 WAL 和 `BEGIN IMMEDIATE`。MySQL 使用 InnoDB，处理动作前通过 `SELECT ... FOR UPDATE` 锁定工单并校验版本。过期版本返回 409。状态、历史和凭据登记在同一工单库事务中提交。 |
+| 证据追溯 | 原始反馈、录音、复核依据和转交回执共用唯一编号约束。其他行程已登记的编号不能再次使用。 |
+| 分页与计数 | 列表从同一数据库快照计算可见条目和总数，跳过损坏或状态不一致的记录。独立计数接口可使用 Redis，缓存 10 秒。建单、申请补核和结案成功后立即使旧计数失效。 |
+| 资源隔离 | 每个进程分别用 AnyIO 限制推理任务和工单读写任务，推理默认允许 2 个并发任务，工单读写与计数共用 8 个名额。 |
 
-当前是单服务、单 SQLite 文件的后端原型，而非多副本分布式系统。将来增加多次申诉、横向扩容时，应引入独立工单 ID/申诉轮次、数据库幂等约束与 PostgreSQL 或 MySQL 迁移；Redis 可用于缓存或任务调度，但当前项目尚未接入这些组件。
+带录音建单时，服务会在写入前复查注册模板版本。使用 MySQL 时，服务在本地 SQLite 持有模板库写锁，直到工单事务提交。该流程没有跨库事务。多实例处理同一批司机的录音时，仍需共用同一份模板库和模板密钥。
 
-[本地 Docker 工单并发实测](reports/workorder-concurrency-20270101/README.md)覆盖 1、8、32 并发，每档 3 轮、每轮 120 次无录音建单，合计 1,080/1,080 成功；144 次相同请求重试均返回原单；每轮 8 个相同旧版本提交恰好 1 个成功、7 个冲突；分页及重开数据库核对均通过。不含网络往返或模型推理，与下方音频性能实验分开统计。
+[SQLite 单进程并发实测](reports/workorder-concurrency-20270101/README.md)覆盖 1、8、32 并发，每档 3 轮，每轮 120 次无录音建单，合计 1,080/1,080 成功。144 次相同请求重试均返回原单。每轮 8 个相同旧版本提交恰好 1 个成功、7 个冲突。分页和重开数据库核对均通过。这组数据不含网络往返或模型推理。
+
+[MySQL 与 Redis 双实例联调](reports/workorder-services/README.md)通过 HTTP 向两个独立 API 实例并发提交无录音工单，10 轮合计 160 次跨实例重复建单全部收敛到同一版本，10 次关联字段冲突均返回 409，每轮 8 并发动作恰好 1 个成功、7 个返回 409（共 10 胜 / 70 冲突），10 笔结案后双实例详情历史一致且 Redis 待办计数归回起始值，业务令牌访问计数接口返回 403。具体运行环境和复测方法见报告。
 
 ## 核心流程
 
@@ -233,6 +254,14 @@ Invoke-RestMethod http://127.0.0.1:8090/readyz
 
 检查`ready`、`filter_weights_loaded`和`template_encryption_enabled`。模型模式应为`silero_onnx`和`campp_onnx`。打开[复核台](http://127.0.0.1:8090/)，用复核员令牌加载队列。首次没有工单时，按下节创建一条缺录音的演示记录。
 
+如需启用独立的 MySQL InnoDB 工单库与 Redis 待办计数缓存，叠加 [docker-compose.backend.yml](docker-compose.backend.yml) 启动（仅 API 暴露到宿主机，MySQL 与 Redis 保留在 Compose 内部网络）：
+
+```powershell
+$env:WORKORDER_DB_PASSWORD = "<随机URL安全数据库口令>"
+docker compose -f docker-compose.yml -f docker-compose.backend.yml config --quiet
+docker compose -f docker-compose.yml -f docker-compose.backend.yml up -d --build --wait
+```
+
 本地训练及公开语料核对另需开发依赖。以下是可选步骤，使用独立工作副本执行，避免重建数据时覆盖已保留的实验。默认缓存目录为`~/.cache/driver-voice-verify`。下面用独立目录保存音频，完整流程见[数据准备与复现](docs/integration.md#公开语料与批量评测)。
 
 ```powershell
@@ -292,7 +321,7 @@ $case = Invoke-RestMethod -Method Post -Uri "$api/trip-reviews" -Headers $header
 $case | Select-Object trip_id, state, signal, version
 ```
 
-首次创建返回201，示例的`state`为`pending`，`signal`为`no_audio`，`version`为1。复核员调用`GET /api/v1/trip-reviews/{trip_id}`取详情，再向同一路径下的`/actions`提交补核申请。
+首次创建返回201，示例的`state`为`pending`，`signal`为`no_audio`，`version`为1。复核员可调用`GET /api/v1/trip-reviews/queue/count`查看待办总数（启用 Redis 时按工单库隔离缓存 10 秒，写事务提交后主动失效，缓存异常时降级回查工单库），调用`GET /api/v1/trip-reviews/{trip_id}`取详情，再向同一路径下的`/actions`提交补核申请。
 
 ```json
 {
@@ -368,6 +397,7 @@ $case | Select-Object trip_id, state, signal, version
 
 以下按提交和本地复测范围记录，便于选择对应的模型和报告。
 
+- 2027-01-01，接入可选 MySQL InnoDB 工单存储与 Redis 待办计数缓存（含 `WATCH` 乐观回填、提交后失效与故障降级），补充 [docker-compose.backend.yml](docker-compose.backend.yml) 与[双实例联调报告](reports/workorder-services/README.md)。
 - 2027-01-01，本次联调（基于`19d1dc8`）修正了Silero动态维度的加载检查，保留启动推理校验。建单验收分别检查原请求重试和关联字段冲突。
 - 2027-01-01，`19d1dc8`更新了行程一致性校验、模型输入检查和评测逻辑。
 - 2026-12-31，`ef86b33`合入音频解码容量限制调整。此前的评测可在[历史记录](reports/README.md)中查阅。
