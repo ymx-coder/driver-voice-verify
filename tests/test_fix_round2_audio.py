@@ -272,21 +272,9 @@ def test_60_multi_track_warns_and_picks_default(tmp_path: Path, caplog) -> None:
     one = (_sine(2.0, freq=440.0, amp=0.5) * 32767).astype(np.int16)
     stereo = np.stack([one, one], axis=1).reshape(1, -1)
     _write_aac(path, [(0, mono, "mono"), (0, stereo, "stereo")])
-    # The application's redacting package handler intentionally disables propagation.
-    # Capture this synthetic decoder warning at its source in both isolated and full runs.
-    audio_logger = logging.getLogger("driver_voice_verify.audio.ffmpeg")
-    audio_logger.addHandler(caplog.handler)
-    try:
-        with caplog.at_level(logging.WARNING, logger=audio_logger.name):
-            wav = decode_audio_with_ffmpeg(path, backend="pyav", allow_fallback=False)
-    finally:
-        audio_logger.removeHandler(caplog.handler)
-    assert any(
-        record.name == audio_logger.name
-        and record.levelno == logging.WARNING
-        and "2 条音轨" in record.getMessage()
-        for record in caplog.records
-    )
+    with caplog.at_level(logging.WARNING):
+        wav = decode_audio_with_ffmpeg(path, backend="pyav", allow_fallback=False)
+    assert "2 条音轨" in caplog.text
     assert float(np.sqrt(np.mean(wav**2))) < 0.1  # default 轨（安静单声道）
 
 

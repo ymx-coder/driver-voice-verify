@@ -7,7 +7,7 @@ import hmac
 import re
 import time
 import uuid
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from functools import partial
@@ -46,13 +46,11 @@ from driver_voice_verify.schemas import (
     SpeechInterval,
 )
 from driver_voice_verify.verification import DriverVoiceVerificationPipeline
-from driver_voice_verify.verification.pending_count import PendingCount
 from driver_voice_verify.verification.trip_review import (
     ReviewAction,
     ReviewConflict,
     Trigger,
     TripReviews,
-    create_trip_reviews,
 )
 
 DRIVER_ID_PATTERN = r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$"
@@ -147,7 +145,6 @@ def create_app(
     # 延迟模型加载与 SQLite 建表，导入应用工厂不访问驾驶员数据库。
     pipe: DriverVoiceVerificationPipeline
     reviews: TripReviews
-    pending_count: PendingCount
     limiter: CapacityLimiter
     db_limiter: CapacityLimiter
     inflight = 0
@@ -157,7 +154,7 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app_instance: FastAPI) -> AsyncIterator[None]:
-        nonlocal pipe, limiter, reviews, db_limiter, pending_count
+        nonlocal pipe, limiter, reviews, db_limiter
         telemetry.__init__()
         limiter = CapacityLimiter(cfg.inference_concurrency)
         db_limiter = CapacityLimiter(8)
@@ -171,10 +168,7 @@ def create_app(
             secret_value(cfg.template_encryption_key)
         ):
             raise ValueError("模板库加密状态与 TEMPLATE_ENCRYPTION_KEY 配置不一致。")
-        reviews = await to_thread.run_sync(
-            create_trip_reviews, pipe.store.db_path, secret_value(cfg.trip_mysql_url)
-        )
-        pending_count = await to_thread.run_sync(PendingCount, reviews, cfg, limiter=db_limiter)
+        reviews = await to_thread.run_sync(TripReviews, pipe.store.db_path)
         app_instance.state.ready = True
         logger.info(
             "声纹核验服务启动 | filter_loaded=%s | vad=%s | campp=%s | review_llm=%s",
@@ -192,7 +186,6 @@ def create_app(
                 if inflight <= 0:
                     break
                 await asyncio.sleep(0.1)
-            await to_thread.run_sync(pending_count.close, limiter=db_limiter)
 
     app = FastAPI(
         title="网约车司机声纹核验与导航播报过滤服务",
@@ -352,12 +345,6 @@ def create_app(
                 merged.append(iv)
         return merged
 
-    def write_trip(operation: Callable[[], dict]) -> dict:
-        # 事务成功提交后才清除计数，幂等重放和冲突都不触碰缓存。
-        case = operation()
-        pending_count.invalidate()
-        return case
-
     @app.post("/api/v1/trip-reviews", status_code=201, tags=["trip-review"], dependencies=[AuthDep])
     async def open_trip_review(
         trip_id: Annotated[str, Form(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}$")],
@@ -412,7 +399,6 @@ def create_app(
                 limiter=limiter,
             )
         return await to_thread.run_sync(
-            write_trip,
             partial(
                 reviews.open,
                 trip_id=trip_id,
@@ -423,8 +409,7 @@ def create_app(
                 result=result,
                 encoder=pipe.campp.encoder_id,
                 thresholds=(pipe.reject_threshold, pipe.accept_threshold),
-            ),
-            limiter=db_limiter,
+            )
         )
 
     @app.get("/api/v1/trip-reviews", tags=["trip-review"], dependencies=[ReviewerDep])
@@ -440,13 +425,6 @@ def create_app(
         response.headers["X-Has-More"] = "true" if offset + len(items) < total else "false"
         return items
 
-    @app.get(
-        "/api/v1/trip-reviews/queue/count", tags=["trip-review"], dependencies=[ReviewerDep]
-    )
-    async def pending_trip_count() -> dict[str, int]:
-        """复核台轮询用的待办总数。启用缓存后有效期为 10 秒，分页总数仍取数据库快照。"""
-        return {"total": await to_thread.run_sync(pending_count.get, limiter=db_limiter)}
-
     @app.get("/api/v1/trip-reviews/{trip_id}", tags=["trip-review"], dependencies=[ReviewerDep])
     async def trip_details(
         trip_id: Annotated[str, FastAPIPath(pattern=TRIP_ID_PATTERN)],
@@ -460,7 +438,7 @@ def create_app(
         actor: str = ReviewerDep,
     ) -> dict:
         return await to_thread.run_sync(
-            write_trip, partial(reviews.act, trip_id, body, actor), limiter=db_limiter
+            partial(reviews.act, trip_id, body, actor), limiter=db_limiter
         )
 
     @app.post(

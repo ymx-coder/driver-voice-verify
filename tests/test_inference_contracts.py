@@ -90,24 +90,13 @@ def test_silero_context_is_local_to_each_recording(tmp_path: Path) -> None:
         assert not seen[index + 15][0][0, -192:].any()
 
 
-# Capture opt-in model paths at collection: the environment-isolation fixture
-# intentionally removes application settings before each test executes.
-_TEST_CAMPP_ONNX_PATH = os.getenv("CAMPP_ONNX_PATH", "")
-_TEST_SILERO_VAD_ONNX_PATH = os.getenv("SILERO_VAD_ONNX_PATH", "")
-
-
 @pytest.mark.skipif(
-    not (_TEST_CAMPP_ONNX_PATH and _TEST_SILERO_VAD_ONNX_PATH),
+    not (os.getenv("CAMPP_ONNX_PATH") and os.getenv("SILERO_VAD_ONNX_PATH")),
     reason="提供 CAMPP_ONNX_PATH 和 SILERO_VAD_ONNX_PATH 后可运行预训练模型集成测试。",
 )
 def test_installed_pretrained_onnx_models() -> None:
     """权重由环境变量提供。该测试检查推理链路，不使用合成音频推断真实错误率。"""
-    cfg = Settings(
-        vad_mode="onnx",
-        campp_mode="onnx",
-        campp_onnx_path=_TEST_CAMPP_ONNX_PATH,
-        silero_vad_onnx_path=_TEST_SILERO_VAD_ONNX_PATH,
-    )
+    cfg = Settings(vad_mode="onnx", campp_mode="onnx")
     vad = create_vad_adapter(cfg)
     encoder = create_campp_adapter(cfg)
     assert vad.mode == "silero_onnx" and encoder.mode == "campp_onnx"

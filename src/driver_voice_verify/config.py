@@ -203,8 +203,6 @@ class Settings(BaseSettings):
     checkpoints_dir: Path = Field(default=PROJECT_ROOT / "checkpoints")
     reports_dir: Path = Field(default=PROJECT_ROOT / "reports")
     store_db_path: Path = Field(default=PROJECT_ROOT / "data" / "voice_verify.sqlite3")
-    trip_mysql_url: SecretStr = Field(default=SecretStr(""))
-    trip_redis_url: SecretStr = Field(default=SecretStr(""))
     # deletion_audit 保留期（天）：到期审计行在建库/删除时清理，避免永久留存（bug 39）。
     deletion_audit_retention_days: int = Field(default=365, ge=1, le=3650)
 

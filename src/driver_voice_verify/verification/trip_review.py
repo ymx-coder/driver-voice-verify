@@ -8,7 +8,6 @@ import math
 import os
 import re
 import sqlite3
-from collections.abc import Iterable
 from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
@@ -188,15 +187,6 @@ _PRIMARY_KEYS = {
 }
 
 
-def create_trip_reviews(path: Path, mysql_url: str = "") -> TripReviews:
-    """按配置选用工单库。显式配置的 MySQL 初始化失败时不切换到另一套数据。"""
-    if mysql_url.strip():
-        from driver_voice_verify.verification.mysql_trip_review import MySQLTripReviews
-
-        return MySQLTripReviews(path, mysql_url.strip())
-    return TripReviews(path)
-
-
 class TripReviews:
     """一趟行程一张复核单。SQLite 事务同时提交处置状态与全局回执唯一性留痕，避免重复结案。
 
@@ -318,10 +308,6 @@ class TripReviews:
         row = db.execute(
             "SELECT state, details FROM trip_reviews WHERE trip_id=?", (trip_id,)
         ).fetchone()
-        return TripReviews._checked_case(row, trip_id)
-
-    @staticmethod
-    def _checked_case(row: tuple | None, trip_id: str) -> dict:
         if not row:
             raise ReviewMissing("行程复核单不存在")
         case = _parse_case(row[1], trip_id)
@@ -343,32 +329,30 @@ class TripReviews:
 
     def pending(self, limit: int, offset: int = 0) -> tuple[list[dict], int]:
         """分页查询待复核队列（只读：损坏/状态不一致行跳过，隔离在启动回填时完成）。"""
+        safe_limit = max(1, min(int(limit), 200))
+        safe_offset = max(0, min(int(offset), _MAX_PAGE_OFFSET))
         with closing(self._connect()) as db:
             db.execute("BEGIN")
+            items: list[dict] = []
+            total = 0
             try:
                 rows = db.execute(
                     """SELECT trip_id, state, details FROM trip_reviews
                        WHERE state IN ('pending','awaiting_recheck')
                        ORDER BY created_at,trip_id"""
                 )
-                return self._pending_page(rows, limit, offset)
+                for trip_id, state, details_raw in rows:
+                    case = _parse_case(details_raw, trip_id)
+                    if case is None or case.get("state") != state:
+                        continue
+                    if safe_offset <= total < safe_offset + safe_limit:
+                        items.append(
+                            {k: v for k, v in case.items() if k not in {"history", "segments"}}
+                        )
+                    total += 1
             finally:
                 db.execute("ROLLBACK")
-
-    @staticmethod
-    def _pending_page(rows: Iterable[tuple], limit: int, offset: int) -> tuple[list[dict], int]:
-        safe_limit = max(1, min(int(limit), 200))
-        safe_offset = max(0, min(int(offset), _MAX_PAGE_OFFSET))
-        items: list[dict] = []
-        total = 0
-        for trip_id, state, details_raw in rows:
-            case = _parse_case(details_raw, trip_id)
-            if case is None or case.get("state") != state:
-                continue
-            if safe_offset <= total < safe_offset + safe_limit:
-                items.append({k: v for k, v in case.items() if k not in {"history", "segments"}})
-            total += 1
-        return items, total
+            return items, total
 
     def open(
         self,
@@ -426,27 +410,18 @@ class TripReviews:
             "thresholds": list(thresholds) if result else None,
             **summarize(result),
         }
-        return self._insert_case(case)
-
-    @staticmethod
-    def _check_template(db: sqlite3.Connection, case: dict) -> None:
-        if not db.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='driver_templates'"
-        ).fetchone():
-            raise ReviewConflict("模板表不存在，无法核对核验结果的模板版本。")
-        template = db.execute(
-            "SELECT version FROM driver_templates WHERE driver_id=?", (case["driver_id"],)
-        ).fetchone()
-        if not template or template[0] != case["template_version"]:
-            raise ReviewConflict("核验期间注册模板发生变化，请重新核对")
-
-    def _insert_case(self, case: dict) -> dict:
-        trip_id, driver_id, now = case["trip_id"], case["driver_id"], case["created_at"]
-        risk_ref, audio_ref = case["risk_ref"], case["audio_ref"]
         with closing(self._connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
-            if case["signal"] != "no_audio":
-                self._check_template(db, case)
+            if result:
+                if not db.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='driver_templates'"
+                ).fetchone():
+                    raise ReviewConflict("模板表不存在，无法核对核验结果的模板版本。")
+                template = db.execute(
+                    "SELECT version FROM driver_templates WHERE driver_id=?", (driver_id,)
+                ).fetchone()
+                if not template or template[0] != result.template_version:
+                    raise ReviewConflict("核验期间注册模板发生变化，请重新核对")
             written = db.execute(
                 """INSERT INTO trip_reviews (trip_id, driver_id, state, details, created_at) VALUES (?,?,?,?,?) ON CONFLICT(trip_id) DO NOTHING""",
                 (trip_id, driver_id, "pending", json.dumps(case), now),
@@ -474,50 +449,26 @@ class TripReviews:
         if not _ACTOR_RE.fullmatch(actor or ""):
             raise ReviewInvalidInput("复核人标识格式无效。")
         now = datetime.now(UTC).isoformat()
-        return self._save_action(trip_id, action, actor, now)
-
-    @staticmethod
-    def _apply_action(case: dict, action: ReviewAction, actor: str, now: str) -> None:
-        """在仓储锁定并读取最新版本后执行状态校验和历史变更。"""
-        state = case.get("state")
-        if case.get("version") != action.version or state not in (
-            "pending",
-            "awaiting_recheck",
-        ):
-            raise ReviewConflict("状态已变化或已结案，请刷新")
-        if action.action == "request_recheck" and state != "pending":
-            raise ReviewConflict("已发起补核")
-        used = {case.get("risk_ref"), case.get("audio_ref")}
-        history = case.get("history") or []
-        for entry in history:
-            if isinstance(entry, dict):
-                used.add(entry.get("evidence_ref"))
-                if entry.get("referral_ref"):
-                    used.add(entry["referral_ref"])
-        if action.evidence_ref in used or (action.referral_ref and action.referral_ref in used):
-            raise ReviewConflict("需要独立的核验或转交回执")
-        case["state"] = {
-            "request_recheck": "awaiting_recheck",
-            "verify": "verified",
-            "refer": "referred",
-        }[action.action]
-        case["version"] += 1
-        case["history"] = [
-            *history,
-            {
-                **action.model_dump(),
-                "actor": actor,
-                "at": now,
-                "from_state": state,
-                "to_state": case["state"],
-            },
-        ]
-
-    def _save_action(self, trip_id: str, action: ReviewAction, actor: str, now: str) -> dict:
         with closing(self._connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             case = self._read(db, trip_id)
-            self._apply_action(case, action, actor, now)
+            state = case.get("state")
+            if case.get("version") != action.version or state not in (
+                "pending",
+                "awaiting_recheck",
+            ):
+                raise ReviewConflict("状态已变化或已结案，请刷新")
+            if action.action == "request_recheck" and state != "pending":
+                raise ReviewConflict("已发起补核")
+            used = {case.get("risk_ref"), case.get("audio_ref")}
+            history = case.get("history") or []
+            for entry in history:
+                if isinstance(entry, dict):
+                    used.add(entry.get("evidence_ref"))
+                    if entry.get("referral_ref"):
+                        used.add(entry["referral_ref"])
+            if action.evidence_ref in used or (action.referral_ref and action.referral_ref in used):
+                raise ReviewConflict("需要独立的核验或转交回执")
             # 全局防复用：校验 evidence_ref 和 referral_ref 未被其他任何行程使用
             # （risk_ref/audio_ref 已在建单时登记，同样会被此表拦截）。
             try:
@@ -534,6 +485,22 @@ class TripReviews:
                 raise ReviewConflict(
                     "独立核验凭据号或受理单号已被其他行程使用，禁止跨行程复用"
                 ) from exc
+            case["state"] = {
+                "request_recheck": "awaiting_recheck",
+                "verify": "verified",
+                "refer": "referred",
+            }[action.action]
+            case["version"] += 1
+            case["history"] = [
+                *history,
+                {
+                    **action.model_dump(),
+                    "actor": actor,
+                    "at": now,
+                    "from_state": state,
+                    "to_state": case["state"],
+                },
+            ]
             db.execute(
                 "UPDATE trip_reviews SET state=?,details=? WHERE trip_id=?",
                 (case["state"], json.dumps(case), trip_id),
