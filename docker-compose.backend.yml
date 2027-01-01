@@ -1,0 +1,39 @@
+# Use with docker-compose.yml. Only the API is published to the host.
+services:
+  workorder-db:
+    image: ${WORKORDER_MYSQL_IMAGE:-mysql:8.4}
+    environment:
+      MYSQL_DATABASE: trip_review
+      MYSQL_USER: workorders
+      MYSQL_PASSWORD: ${WORKORDER_DB_PASSWORD:?Set a random URL-safe database password}
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+    volumes:
+      - workorder_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysql -h127.0.0.1 -uworkorders -Dtrip_review -e 'SELECT 1' >/dev/null"]
+      interval: 4s
+      timeout: 4s
+      retries: 30
+      start_period: 25s
+
+  workorder-cache:
+    image: ${WORKORDER_REDIS_IMAGE:-redis:7.2-alpine}
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  voice-verify-api:
+    environment:
+      TRIP_MYSQL_URL: mysql://workorders:${WORKORDER_DB_PASSWORD:?Set WORKORDER_DB_PASSWORD}@workorder-db:3306/trip_review
+      TRIP_REDIS_URL: redis://workorder-cache:6379/0
+    depends_on:
+      workorder-db:
+        condition: service_healthy
+      workorder-cache:
+        condition: service_started
+
+volumes:
+  workorder_data:
