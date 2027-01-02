@@ -1,4 +1,4 @@
-name: Ordinary smoke tests
+name: Ordinary smoke and async middleware CI
 
 on:
   push:
@@ -8,9 +8,11 @@ permissions:
   contents: read
 
 jobs:
-  smoke:
+  unit-and-ledgers:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
+    env:
+      PYTHONPATH: src
     steps:
       - uses: actions/checkout@v6
         with:
@@ -18,17 +20,123 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - name: Install lightweight test dependencies
+      - name: Install CPU test dependencies
         run: >-
-          python -m pip install
+          python -m pip install --extra-index-url https://download.pytorch.org/whl/cpu
+          "torch>=2.3.0,<3.0"
           "pytest>=8.0.0,<10.0"
           "pytest-asyncio>=0.23.0,<1.0"
+          "ruff>=0.6.0,<1.0"
+          "fastapi>=0.115.0,<1.0"
+          "python-multipart>=0.0.9,<1.0"
           "pydantic>=2.8.0,<3.0"
           "pydantic-settings>=2.4.0,<3.0"
-      - name: Compile Python sources
-        run: python -m compileall -q src scripts checks tests
-      - name: Ordinary configuration and report publication tests
+          "httpx>=0.27.0,<1.0"
+          "numpy>=1.26.0,<3.0"
+          "scipy>=1.13.0,<2.0"
+          "scikit-learn>=1.5.0,<2.0"
+          "av>=12.0.0,<20.0"
+          "pika==1.3.2"
+          "PyMySQL[rsa]>=1.1.2,<2"
+          "redis>=6.4,<7"
+          "cryptography>=44"
+      - name: Lint and compile Python sources
+        run: |
+          ruff check src tests scripts checks
+          python -m compileall -q src scripts checks tests
+      - name: Core unit, security, and hotpath equivalence tests
         run: >-
           python -m pytest -q -p no:cacheprovider
           tests/test_logging_aliases.py
           tests/test_speech_report_publication.py
+          tests/test_async_recording.py
+          tests/test_hotpath_equivalence.py
+          tests/test_async_api_and_security.py
+          tests/test_data_split_no_leakage.py
+          tests/test_trip_review.py
+      - name: Verify frozen 120-trip ledger and canonical EER metrics
+        run: |
+          python checks/verify_mixed_trips.py
+          python checks/verify_driver_metrics.py
+
+  async-middleware-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_DATABASE: voice
+          MYSQL_USER: voice
+          MYSQL_PASSWORD: ci_voice_db_pass_2027
+          MYSQL_ROOT_PASSWORD: ci_voice_root_2027
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uvoice -pci_voice_db_pass_2027"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=25
+      redis:
+        image: redis:7.2-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=15
+      rabbitmq:
+        image: rabbitmq:4
+        env:
+          RABBITMQ_DEFAULT_USER: voice
+          RABBITMQ_DEFAULT_PASS: ci_voice_mq_pass_2027
+        ports:
+          - 5672:5672
+        options: >-
+          --health-cmd="rabbitmq-diagnostics -q ping"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=25
+    env:
+      PYTHONPATH: src
+      JOB_DB_HOST: 127.0.0.1
+      JOB_DB_PORT: "3306"
+      JOB_DB_USER: voice
+      JOB_DB_NAME: voice
+      JOB_DB_PASSWORD: ci_voice_db_pass_2027
+      JOB_REDIS_HOST: 127.0.0.1
+      JOB_REDIS_PORT: "6379"
+      JOB_BROKER_HOST: 127.0.0.1
+      JOB_BROKER_PORT: "5672"
+      JOB_BROKER_USER: voice
+      JOB_BROKER_PASSWORD: ci_voice_mq_pass_2027
+      JOB_DATA_KEY: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install middleware test dependencies
+        run: >-
+          python -m pip install --extra-index-url https://download.pytorch.org/whl/cpu
+          "torch>=2.3.0,<3.0"
+          "pytest>=8.0.0,<10.0"
+          "pytest-asyncio>=0.23.0,<1.0"
+          "fastapi>=0.115.0,<1.0"
+          "python-multipart>=0.0.9,<1.0"
+          "pydantic>=2.8.0,<3.0"
+          "pydantic-settings>=2.4.0,<3.0"
+          "httpx>=0.27.0,<1.0"
+          "numpy>=1.26.0,<3.0"
+          "scipy>=1.13.0,<2.0"
+          "scikit-learn>=1.5.0,<2.0"
+          "av>=12.0.0,<20.0"
+          "pika==1.3.2"
+          "PyMySQL[rsa]>=1.1.2,<2"
+          "redis>=6.4,<7"
+          "cryptography>=44"
+      - name: Run real MySQL, Redis, and RabbitMQ integration tests
+        run: python -m pytest -v -p no:cacheprovider tests/test_async_middleware_integration.py

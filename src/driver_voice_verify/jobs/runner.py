@@ -21,8 +21,12 @@ DEAD = QUEUE + ".dead"
 
 def connect():
     params = pika.ConnectionParameters(
-        os.environ["JOB_BROKER_HOST"],
-        credentials=pika.PlainCredentials("voice", os.environ["JOB_BROKER_PASSWORD"]),
+        host=os.environ["JOB_BROKER_HOST"],
+        port=int(os.getenv("JOB_BROKER_PORT", "5672")),
+        credentials=pika.PlainCredentials(
+            os.getenv("JOB_BROKER_USER", "voice"),
+            os.environ["JOB_BROKER_PASSWORD"],
+        ),
         heartbeat=60,
         blocked_connection_timeout=30,
     )

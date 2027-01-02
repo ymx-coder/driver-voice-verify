@@ -1,7 +1,7 @@
 """Ordinary synthetic PCM durations obey the existing decode budget."""
 
-from pathlib import Path
 import wave
+from pathlib import Path
 
 import numpy as np
 import pytest

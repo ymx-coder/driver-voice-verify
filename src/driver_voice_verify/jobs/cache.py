@@ -16,6 +16,8 @@ class SealedCache:
         self.cipher = AESGCM(bytes.fromhex(os.environ["JOB_DATA_KEY"]))
         self.client = redis.Redis(
             host=os.getenv("JOB_REDIS_HOST", "cache"),
+            port=int(os.getenv("JOB_REDIS_PORT", "6379")),
+            db=int(os.getenv("JOB_REDIS_DB", "0")),
             socket_timeout=0.2,
             socket_connect_timeout=0.2,
             retry_on_error=[],

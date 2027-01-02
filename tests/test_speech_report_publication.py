@@ -78,14 +78,16 @@ class ReportPublicationTests(unittest.TestCase):
                     self.out.mkdir()
                 write = Path.write_text
 
-                def fail(path, *args, **kwargs):
+                def fail(path, *args, _orig=write, **kwargs):
                     if path.name == "eval_report.md":
                         raise OSError("fixture write failure")
-                    return write(path, *args, **kwargs)
+                    return _orig(path, *args, **kwargs)
 
-                with patch.object(Path, "write_text", fail):
-                    with self.assertRaisesRegex(OSError, "fixture write failure"):
-                        self.run_report(self.wav, self.out, 1)
+                with (
+                    patch.object(Path, "write_text", fail),
+                    self.assertRaisesRegex(OSError, "fixture write failure"),
+                ):
+                    self.run_report(self.wav, self.out, 1)
                 self.assertEqual(self.out.exists(), existing)
                 if existing:
                     self.assertEqual(list(self.out.iterdir()), [])
@@ -104,9 +106,11 @@ class ReportPublicationTests(unittest.TestCase):
                 raise OSError("fixture publication failure")
             return rename(path, target)
 
-        with patch.object(Path, "rename", fail):
-            with self.assertRaisesRegex(OSError, "fixture publication failure"):
-                self.run_report(self.wav, self.out, 1)
+        with (
+            patch.object(Path, "rename", fail),
+            self.assertRaisesRegex(OSError, "fixture publication failure"),
+        ):
+            self.run_report(self.wav, self.out, 1)
         self.assertTrue(self.out.is_dir())
         self.assertEqual(list(self.out.iterdir()), [])
         self.assert_no_staging()

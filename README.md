@@ -1,12 +1,12 @@
-# 网约车行程声纹复核
+# 网约车司机声纹核验与导航播报过滤原型
 
-为处理司乘身份争议的复核人员提供录音分段、导航播报过滤和司机声纹比对，帮助定位需要回听的片段，最终身份结论由复核人员结合独立证据作出。
+面向网约车司乘身份争议复核场景的声纹核验与导航播报过滤原型（Python + FastAPI + PyTorch + ONNX Runtime + SQLite / MySQL / Redis / RabbitMQ + Docker）：对混有导航播报与乘客语音的车厢录音执行 Silero VAD 分段、TinyAudioCNN 播报过滤和 CAM++ 192 维声纹比对，并提供基于 MySQL 事务 Outbox、Redis 加密缓存与 RabbitMQ 手动确认/死信队列的异步核验流水线；最终身份结论由人工复核结合独立证据作出。
 
-[快速开始](#快速开始) | [接口示例与数据准备](docs/integration.md) | [评测与结果](#评测与结果) | [常见问题](#faq)
+[120 段混合录音实测](reports/mixed-trips-120/README.md) | [异步核验架构](docs/async-verification.md) | [异步吞吐与故障恢复](reports/async-recordings/README.md) | [快速开始](#快速开始) | [评测与结果](#评测与结果) | [常见问题](#faq)
 
-## 异步核验服务
+## 异步核验服务（MySQL + Redis + RabbitMQ 真实现）
 
-需要先受理、稍后查结果时，用[异步核验接口](docs/async-verification.md)。FastAPI将任务和待发布事件写入同一MySQL事务。RabbitMQ按任务编号分发，Worker提交结果后确认消息。Redis缓存加密模板与已完成结果。原有同步接口、工单复核和SQLite模板库继续可用。
+需要先受理、稍后查结果时，使用[异步核验接口](docs/async-verification.md)与独立部署编排 [compose.async.yml](compose.async.yml)。FastAPI 将任务和 Outbox 事件写入同一 MySQL InnoDB 事务（[store.py](src/driver_voice_verify/jobs/store.py)）；Outbox Relay 通过 `FOR UPDATE SKIP LOCKED` 与 RabbitMQ 发布确认分发任务（[runner.py](src/driver_voice_verify/jobs/runner.py)）；Worker 持有 MySQL 会话锁执行核验，提交结果并写通 Redis AES-GCM 加密缓存（[cache.py](src/driver_voice_verify/jobs/cache.py)）后再手动 ACK，重试 3 次耗尽转入死信队列 `voice.verify.dead`。真实 MySQL + Redis + RabbitMQ 集成测试已接入 [GitHub Actions CI](.github/workflows/ordinary-smoke.yml)（[test_async_middleware_integration.py](tests/test_async_middleware_integration.py)）。原有同步接口、工单复核和 SQLite 模板库继续可用。
 
 ```text
 上传录音 -> 任务与Outbox一起提交 -> 返回202
@@ -14,11 +14,11 @@
                     v
             消息发布确认 -> RabbitMQ -> Worker逐段核验
                                          |
-                 查询结果 <- MySQL <-----+-- 完成后ACK
+                 查询结果 <- Redis/MySQL <-- 完成后写通缓存并ACK
                                          +-- 失败重试或转入死信队列
 ```
 
-单机Docker、双Worker、8个并发客户端，每轮100段3秒录音。标准PCM直接读取和调整CAM++线程数后，端到端吞吐中位数从14.83升至19.14段/秒。[37轮实测与恢复记录](reports/async-recordings/README.md)列出每轮结果、不同进程数的吞吐、重试和重复投递检查。旧音频报告中的单段耗时只覆盖解码至判定。
+单机 Docker、双 Worker、8 个并发客户端，每轮处理 100 段 3 秒录音。在标准 PCM 直接读取、CAM++ 线程调优基础上，叠加 Silero 零拷贝双缓冲 IOBinding、TinyAudioCNN Conv+BN 融合 `channels_last`、MySQL 温连接池与提交后写通 Redis 缓存后，端到端吞吐中位数从 **14.83 升至 19.47 段/秒**（推理路径 P95 由 **130.89 降至 92.76 毫秒**），40 轮 4,000 段次逐窗口决策摘要完全一致。详见[40 轮实测与故障恢复记录](reports/async-recordings/README.md)。
 
 ## 背景与约束
 
@@ -171,21 +171,23 @@ FastAPI接收上传和复核请求。音频计算通过受并发限制的工作�
 
 ## 评测与结果
 
-评测使用AISHELL-1朗读语音模拟司机和乘客，用合成语音模拟导航。5,973个三秒片段按说话人和录音分组，训练、验证、校准和测试分别为3,473、750、750和1,000段。下表来自[本次Docker运行](reports/voice-19d1dc8/metrics.json)，代码基于`19d1dc8`，包含Silero动态维度加载修正。
+评测使用 AISHELL-1 朗读语音模拟司机和乘客，用 14 种按划分隔离的中文神经语音模拟导航。5,973 个三秒片段按说话人和录音分组，训练、验证、校准和测试分别为 3,473、750、750 和 1,000 段（跨集说话人与录音泄漏均为 0）。
 
-| 指标 | 样本与口径 | 对比基线 | 本次结果 |
-| --- | --- | --- | --- |
-| 自然对话召回率 | 614段自然语音，含乘客 | 不过滤时全部放行 | 585/614，95.28% |
-| 导航过滤率 | 386段导航，来自[51个源文件](reports/source-integrity/summary.json) | 不过滤时拦截0段 | 386/386 |
-| 异人误通过 | 4,896个异人对，按标注取自然语音 | 固定阈值11对，0.225% | 校准阈值2对，0.041% |
-| 同人自动误拒 | 306个同人对，低于下界才算误拒 | 固定阈值0对 | 校准阈值0对 |
-| 进入复核区间 | 5,202个样本对 | 固定阈值20.704% | 校准阈值14.591% |
-| 录音中命中司机 | 20段交替发声录音，至少一次命中目标司机 | 独立对照[待补充] | 固定阈值18/20 |
-| 三秒音频P95耗时 | 同批100段，解码至判定 | FFmpeg命令行468.78 ms | PyAV 287.61 ms |
+全部对外指标对应独立脚本与逐单 JSON 账本，可零权重复核：`python checks/verify_mixed_trips.py` 与 `python checks/verify_driver_metrics.py`。
 
-固定阈值为0.38和0.62。样本对测试直接使用标注为自然语音的片段，含9位模拟司机，多次配对共用注册模板。先经过过滤再统计时，异人对剩4,696个，误通过2对。同人对剩281个。自动误拒为零不代表所有司机都能自动通过。模拟录音的18/20也不能换算为真实行程身份核验通过率。
+| 指标 | 样本与口径 | 对比基线 | 实测结果 | 脚本与账本出处 |
+| --- | --- | --- | --- | --- |
+| 自然对话召回率 | 1,000 预切片中的 614 段自然语音（含乘客） | 不过滤全部放行 | **585/614（95.28%）** | `scripts/run_eval.py` · [metrics.json](reports/voice-19d1dc8/metrics.json) |
+| 导航过滤率 | 386 段导航（51 份独立底音） | 不过滤拦截 0 段 | **386/386（100.0%）** | `scripts/run_eval.py` · [summary.json](reports/source-integrity/summary.json) |
+| 片段级 EER（唯一口径） | 测试集 5,202 对已标注自然语音（306 同人 / 4,896 异人），ROC FAR/FRR 插值交点 | — | **0.49%** | `scripts/run_eval.py` → `calibrator.py::compute_eer` · [metrics.json](reports/voice-19d1dc8/metrics.json) |
+| 异人误通过 / 同人直接通过 | 同上 5,202 对，冻结校准双阈值 `[0.4169, 0.6369)` | 固定 `[0.38, 0.62)` 误通过 11/4,896 | **2/4,896（0.041%）/ 302/306**（自动误拒 0/306，复核占比 14.591%） | `scripts/run_eval.py` · [metrics.json](reports/voice-19d1dc8/metrics.json) |
+| **120 段混合录音端到端实测** | **100 正例行程**（100 条不重复测试司机探测段）+ **20 冒充负例行程**（无目标司机），校准阈值 `[0.4169, 0.6369)` | 早期 20 段固定阈值 18/20 | 正例命中目标司机 **89/100（89.0%）**；冒充负例误匹配 **0/20（0.0%）**；480 事件 VAD 检出 **480/480**、导航拦截 **240/240** | `scripts/eval_mixed_trips.py` · [120 段账本](reports/mixed-trips-120/README.md) |
+| 单段 16 秒混合行程 CPU 耗时 | 上述 120 段 16 秒行程，2 线程 PyTorch + 2 线程 CAM++ | 优化前 228.8 ms/行程 | **P50 200.64 ms / P95 219.18 ms**（均 199.1 ms） | `scripts/eval_mixed_trips.py` · [metrics.json](reports/mixed-trips-120/metrics.json) |
+| 异步端到端吞吐（MySQL+Redis+MQ） | Docker 双 Worker、8 并发客户端、100 段 3 秒录音 | 原始解码 14.83 段/秒（P95 130.89 ms） | **19.47 段/秒**（推理路径 P95 **92.76 ms**） | `checks/async_recordings.py` · [async-recordings](reports/async-recordings/README.md) |
 
-性能测试使用Intel Core i9-14900HX，2个计算线程，并发1，每种解码方式预热5次。P95表示约95%的样本耗时不高于该值。全部100段包含提前返回的样本，其中79段完成比对，PyAV在这79段上的P95为289.42 ms。计时不含上传、注册、工单写入或人工处理。真实业务复核率和峰值吞吐量为[待补充]。
+> **唯一 EER 口径说明**：本仓库对外仅采用上述**测试集真值自然语音样本对单阈值 EER（`0.49%`，`scripts/run_eval.py` → `evaluation/segments.py::calibrate_and_eval_speaker_verification` → `verification/calibrator.py::compute_eer`，账本为 `reports/voice-19d1dc8/metrics.json` 的 `test_speaker_verification.eer_pct`）**。校准集仅用于冻结双阈值 `[0.4169, 0.6369)`，不作为并列 EER 指标宣传；`checkpoints/train_summary.json` 中的 `campp_local_encoder` 仅为旧离线回退编码器训练记录，生产 ONNX 路径不使用。
+
+样本对测试直接使用标注为自然语音的片段，含 9 位测试司机，多次配对共用 `S01` 注册模板。先经过播报过滤再统计时，异人对剩 4,696 个、误通过 2 对，同人对剩 281 个。120 段端到端混合录音的 11 条未自动命中正例中，10 条在播报过滤阶段被误滤、1 条落入人工复核区间、0 条被自动误拒、0 条被 VAD 漏检。模拟录音结果不能直接换算为真实网约车线上核验通过率。
 
 ### 复测时怎样定位漏检
 

@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import copy
 import os
 import tempfile
 import threading
@@ -14,6 +15,7 @@ from typing import Self
 
 import torch
 import torch.nn as nn
+from torch.nn.utils.fusion import fuse_conv_bn_eval
 
 
 # 每实例一把可重入锁（弱引用登记，不进 state_dict/pickle/deepcopy 路径）：
@@ -250,6 +252,32 @@ class TinyAudioCNN(nn.Module):
                 # fine-tuning), not just the outer module's training flag.
                 for module, training in modes:
                     module.training = training
+
+
+def build_eval_inference_copy(model: TinyAudioCNN) -> TinyAudioCNN:
+    """构造推理专用副本：折叠 Conv2d+BatchNorm2d 并切换 channels_last，保持原模型权重只读不变。"""
+    fused = copy.deepcopy(model).eval()
+    for module in fused.modules():
+        if isinstance(module, nn.Sequential):
+            layers = list(module)
+            idx = 0
+            while idx < len(layers) - 1:
+                if isinstance(layers[idx], nn.Conv2d) and isinstance(
+                    layers[idx + 1], nn.BatchNorm2d
+                ):
+                    module[idx] = fuse_conv_bn_eval(layers[idx], layers[idx + 1])
+                    module[idx + 1] = nn.Identity()
+                    idx += 2
+                else:
+                    idx += 1
+        elif isinstance(module, ResidualBlock2D):
+            if isinstance(module.conv1, nn.Conv2d) and isinstance(module.bn1, nn.BatchNorm2d):
+                module.conv1 = fuse_conv_bn_eval(module.conv1, module.bn1)
+                module.bn1 = nn.Identity()
+            if isinstance(module.conv2, nn.Conv2d) and isinstance(module.bn2, nn.BatchNorm2d):
+                module.conv2 = fuse_conv_bn_eval(module.conv2, module.bn2)
+                module.bn2 = nn.Identity()
+    return fused.to(memory_format=torch.channels_last).eval()
 
 
 def count_residual_blocks(model: nn.Module) -> int:

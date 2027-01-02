@@ -107,6 +107,24 @@ def build_mel_filterbank(
     return fbank
 
 
+@lru_cache(maxsize=8, typed=True)
+def _hann_window(win_length: int) -> np.ndarray:
+    win = np.hanning(win_length).astype(np.float32)
+    win.setflags(write=False)
+    return win
+
+
+def _pad_or_trim_checked(wav: np.ndarray, target_samples: int) -> np.ndarray:
+    if len(wav) == 0:
+        return np.zeros(int(target_samples), dtype=np.float32)
+    if len(wav) == target_samples:
+        return wav
+    if len(wav) > target_samples:
+        start = (len(wav) - target_samples) // 2
+        return np.ascontiguousarray(wav[start : start + target_samples], dtype=np.float32)
+    return np.resize(wav, int(target_samples)).astype(np.float32)
+
+
 def pad_or_trim_waveform(waveform: np.ndarray, target_samples: int = 48000) -> np.ndarray:
     """将变长 VAD 语音片段对齐至固定窗口（采用循环平铺填充，避免尾部补零导致 CMVN 分布偏移）。"""
     if isinstance(target_samples, bool) or not isinstance(target_samples, (int, np.integer)):
@@ -114,14 +132,8 @@ def pad_or_trim_waveform(waveform: np.ndarray, target_samples: int = 48000) -> n
     if target_samples <= 0:
         raise ValueError("target_samples 必须为正整数。")
     wav = validate_waveform_array(waveform, allow_empty=True)
-    if len(wav) == 0:
-        return np.zeros(int(target_samples), dtype=np.float32)
-    if len(wav) == target_samples:
-        return wav.copy()
-    if len(wav) > target_samples:
-        start = (len(wav) - target_samples) // 2
-        return wav[start : start + target_samples].copy()
-    return np.resize(wav, int(target_samples)).astype(np.float32)
+    out = _pad_or_trim_checked(wav, int(target_samples))
+    return out.copy() if out is wav else out
 
 
 def extract_log_mel(
@@ -161,7 +173,7 @@ def extract_log_mel(
     ):
         raise ValueError("target_samples 必须为正整数或 None。")
     checked = validate_waveform_array(waveform)
-    wav = pad_or_trim_waveform(checked, int(target_samples)) if target_samples else checked
+    wav = _pad_or_trim_checked(checked, int(target_samples)) if target_samples else checked
     if len(wav) < win_length:
         wav = np.pad(wav, (0, win_length - len(wav)))
     wav = np.ascontiguousarray(wav, dtype=np.float32)
@@ -176,8 +188,7 @@ def extract_log_mel(
         shape=(n_frames, win_length),
         strides=(hop_length * stride, stride),
     ).copy()
-    window = np.hanning(win_length).astype(np.float32)
-    frames *= window[None, :]
+    frames *= _hann_window(win_length)[None, :]
     spec = np.fft.rfft(frames, n=n_fft, axis=1)
     power = (spec.real.astype(np.float64) ** 2 + spec.imag.astype(np.float64) ** 2).astype(
         np.float32

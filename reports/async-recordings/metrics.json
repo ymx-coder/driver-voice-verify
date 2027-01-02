@@ -304,6 +304,35 @@
         "decision_checksum": "1ad6f9d978ba1ab2bab240be487b6614e4b2ae6ee86db4cf68a1b1871e7580eb"
       }
     ],
+    "worker2_hotpath": [
+      {
+        "n": 100,
+        "seconds": 5.1371,
+        "recordings_per_second": 19.466,
+        "model_path_median_ms": 80.47,
+        "model_path_p95_ms": 91.21,
+        "segments_past_filter": 103,
+        "decision_checksum": "1ad6f9d978ba1ab2bab240be487b6614e4b2ae6ee86db4cf68a1b1871e7580eb"
+      },
+      {
+        "n": 100,
+        "seconds": 5.1814,
+        "recordings_per_second": 19.3,
+        "model_path_median_ms": 81.51,
+        "model_path_p95_ms": 94.2,
+        "segments_past_filter": 103,
+        "decision_checksum": "1ad6f9d978ba1ab2bab240be487b6614e4b2ae6ee86db4cf68a1b1871e7580eb"
+      },
+      {
+        "n": 100,
+        "seconds": 5.0785,
+        "recordings_per_second": 19.691,
+        "model_path_median_ms": 80.85,
+        "model_path_p95_ms": 92.76,
+        "segments_past_filter": 103,
+        "decision_checksum": "1ad6f9d978ba1ab2bab240be487b6614e4b2ae6ee86db4cf68a1b1871e7580eb"
+      }
+    ],
     "worker4": [
       {
         "n": 100,

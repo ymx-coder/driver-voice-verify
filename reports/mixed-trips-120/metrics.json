@@ -1,0 +1,75 @@
+{
+  "schema_version": "mixed_trips_120_eval_v1",
+  "evaluated_at_utc": "2027-01-02T08:17:21.788959+00:00",
+  "git_commit": null,
+  "manifest_path": "data/mixed_trips_120_manifest.json",
+  "manifest_sha256": "c18d52207df3a4d645e96c00707f93c88683cf4395400c64e0577ad211865639",
+  "runtime": {
+    "vad_mode": "silero_onnx",
+    "campp_mode": "campp_onnx",
+    "campp_encoder_id": "campp_onnx:e6af4d4c444f3dab",
+    "filter_checkpoint_sha256": "fdd9fc1b80466d57b9085412a6e520631b7ed2391e5fa27b89d8202e46303aeb",
+    "filter_threshold": 0.65,
+    "thresholds_source": "calibration_split_artifact",
+    "reject_threshold": 0.4169,
+    "accept_threshold": 0.6369,
+    "torch_threads": 2,
+    "campp_threads": 2,
+    "wall_seconds_120_trips": 24.903
+  },
+  "positive_trips_100": {
+    "total": 100,
+    "driver_hit_trips": 89,
+    "driver_hit_rate_pct": 89.0,
+    "driver_hit_wilson_95_ci": [
+      81.37,
+      93.75
+    ],
+    "any_match_trips": 89,
+    "imposter_false_accept_trips": 0,
+    "driver_events_missed_by_vad": 0,
+    "driver_events_filtered_by_cnn": 10,
+    "driver_events_manual_review": 1,
+    "driver_events_rejected": 0,
+    "core_eval_cross_check_driver_hit_trips": 89
+  },
+  "imposter_only_trips_20": {
+    "total": 20,
+    "false_match_trips": 0,
+    "clean_non_match_trips": 20,
+    "false_match_rate_pct": 0.0,
+    "false_match_wilson_95_ci": [
+      0.0,
+      16.11
+    ],
+    "other_driver_false_accept_events": 0,
+    "passenger_false_accept_events": 0,
+    "core_eval_cross_check_any_match_trips": 0
+  },
+  "all_480_events": {
+    "total_events": 480,
+    "vad_detected": 480,
+    "vad_event_recall_pct": 100.0,
+    "natural_events": 240,
+    "natural_passed_filter": 227,
+    "e2e_natural_speech_recall_pct": 94.58,
+    "navigation_events": 240,
+    "navigation_blocked": 240,
+    "navigation_missed_by_vad": 0,
+    "navigation_filtered_by_model": 240,
+    "e2e_navigation_block_rate_pct": 100.0,
+    "passenger_events": 120,
+    "passenger_false_accepts": 0,
+    "other_driver_events": 20,
+    "other_driver_false_accepts": 0,
+    "navigation_false_accepts": 0
+  },
+  "latency_16s_trip_ms": {
+    "trips": 120,
+    "p50": 200.64,
+    "p95": 219.18,
+    "mean": 199.1,
+    "max": 251.67
+  },
+  "ledger_sha256": "2b17b6e23b468e721e9f5de3f48014ec99c3c0b8975dc32ead095e1c2603609a"
+}

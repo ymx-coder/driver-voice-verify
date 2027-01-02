@@ -36,6 +36,7 @@ from driver_voice_verify.exceptions import (
     ModelLoadError,
 )
 from driver_voice_verify.models import TinyAudioCNN
+from driver_voice_verify.models.tiny_audio_cnn import build_eval_inference_copy
 from driver_voice_verify.schemas import (
     MAX_AI_NOTE_LENGTH,
     DecisionLabel,
@@ -114,6 +115,11 @@ class DriverVoiceVerificationPipeline:
             self.filter_checkpoint_sha256 = ""
             self._check_filter_model_sanity(filter_model)
         self.filter_model = filter_model.eval()
+        self._fast_filter_model: TinyAudioCNN | None = (
+            build_eval_inference_copy(self.filter_model)
+            if type(self.filter_model) is TinyAudioCNN
+            else None
+        )
         self.filter_weights_loaded = True
 
     @staticmethod
@@ -191,11 +197,48 @@ class DriverVoiceVerificationPipeline:
         arr = np.asarray(raw, dtype=np.float32)
         if not np.isfinite(arr).all():
             raise AudioValidationError("Log-Mel 输入包含 NaN/Inf 非有限值。")
-        tensor = torch.from_numpy(np.ascontiguousarray(arr)).unsqueeze(0).unsqueeze(0)
-        prob = float(self.filter_model.predict_natural_speech_prob(tensor)[0].item())
+        if self._fast_filter_model is not None:
+            tensor = (
+                torch.from_numpy(np.ascontiguousarray(arr))
+                .unsqueeze(0)
+                .unsqueeze(0)
+                .to(memory_format=torch.channels_last)
+            )
+            prob = float(self._fast_filter_model.predict_natural_speech_prob(tensor)[0].item())
+        else:
+            tensor = torch.from_numpy(np.ascontiguousarray(arr)).unsqueeze(0).unsqueeze(0)
+            prob = float(self.filter_model.predict_natural_speech_prob(tensor)[0].item())
         if not math.isfinite(prob) or not 0.0 <= prob <= 1.0:
             raise ModelLoadError("播报过滤模型输出了无效概率值。")
         return prob
+
+    @torch.no_grad()
+    def _predict_natural_speech_probs_batch(self, log_mels: list[np.ndarray]) -> list[float]:
+        """多窗口录音单次批推理播报过滤，数学上与逐窗口推理一致，避免 N 次小 batch 调度开销。"""
+        if not log_mels:
+            return []
+        if len(log_mels) == 1 or "predict_natural_speech_prob" in self.__dict__:
+            return [self.predict_natural_speech_prob(mel) for mel in log_mels]
+        shapes = {mel.shape for mel in log_mels}
+        if len(shapes) != 1:
+            return [self.predict_natural_speech_prob(mel) for mel in log_mels]
+        stacked = np.stack([np.asarray(mel, dtype=np.float32) for mel in log_mels], axis=0)
+        if stacked.ndim != 3 or not np.isfinite(stacked).all():
+            raise AudioValidationError("批量 Log-Mel 输入包含非法形状或 NaN/Inf 非有限值。")
+        if self._fast_filter_model is not None:
+            tensor = (
+                torch.from_numpy(np.ascontiguousarray(stacked))
+                .unsqueeze(1)
+                .to(memory_format=torch.channels_last)
+            )
+            probs = self._fast_filter_model.predict_natural_speech_prob(tensor).tolist()
+        else:
+            tensor = torch.from_numpy(np.ascontiguousarray(stacked)).unsqueeze(1)
+            probs = self.filter_model.predict_natural_speech_prob(tensor).tolist()
+        out = [float(p) for p in probs]
+        if any(not math.isfinite(p) or not 0.0 <= p <= 1.0 for p in out):
+            raise ModelLoadError("播报过滤模型输出了无效概率值。")
+        return out
 
     def classify_cosine_score(self, cosine_score: float) -> DecisionLabel:
         """基于校准双阈值决策：低于 reject 判不匹配，达到 accept 判匹配，其余区间转人工复核。"""
@@ -325,15 +368,23 @@ class DriverVoiceVerificationPipeline:
         end_sec: float,
         create_review_ticket: bool,
         persist_ticket: bool = True,
+        precomputed_mel: np.ndarray | None = None,
+        precomputed_nat_prob: float | None = None,
+        precomputed_filter_ms: float = 0.0,
     ) -> tuple[SegmentVerificationResult, str | None, str | None]:
         """返回 (片段结果, 本次 LLM 来源模式, 本次 CAM++ 模式)，汇总字段只用请求局部值。"""
         t0 = time.perf_counter()
-        min_samples = int(self.settings.min_speech_seconds * self.settings.sample_rate)
-        wav = self._validate_waveform(waveform, min_samples=min_samples)
-        # 过滤器与声纹看同一段证据音频，报告时间戳即证据范围。
-        wav, start_sec, end_sec = self._evidence_window(wav, start_sec, end_sec)
-        mel = self._extract_mel(wav)
-        nat_prob = self.predict_natural_speech_prob(mel)
+        if precomputed_mel is not None and precomputed_nat_prob is not None:
+            wav = waveform
+            mel = precomputed_mel
+            nat_prob = precomputed_nat_prob
+        else:
+            min_samples = int(self.settings.min_speech_seconds * self.settings.sample_rate)
+            wav = self._validate_waveform(waveform, min_samples=min_samples)
+            # 过滤器与声纹看同一段证据音频，报告时间戳即证据范围。
+            wav, start_sec, end_sec = self._evidence_window(wav, start_sec, end_sec)
+            mel = self._extract_mel(wav)
+            nat_prob = self.predict_natural_speech_prob(mel)
 
         if nat_prob < self.settings.filter_threshold:
             return (
@@ -347,7 +398,9 @@ class DriverVoiceVerificationPipeline:
                     decision="FILTERED_NON_TARGET",
                     template_updated=False,
                     review_note="BROADCAST_FILTERED: 播报过滤器判定为非自然对话，未做声纹比对。",
-                    latency_ms=round((time.perf_counter() - t0) * 1000.0, 2),
+                    latency_ms=round(
+                        precomputed_filter_ms + (time.perf_counter() - t0) * 1000.0, 2
+                    ),
                 ),
                 None,
                 None,
@@ -415,7 +468,9 @@ class DriverVoiceVerificationPipeline:
                 template_updated=False,
                 review_ticket_id=ticket_id,
                 review_note=review_note,
-                latency_ms=round((time.perf_counter() - t0) * 1000.0, 2),
+                latency_ms=round(
+                    precomputed_filter_ms + (time.perf_counter() - t0) * 1000.0, 2
+                ),
             ),
             llm_mode,
             campp_mode,
@@ -509,16 +564,47 @@ class DriverVoiceVerificationPipeline:
         observed_llm_modes: list[str] = []
         observed_campp_modes: list[str] = []
 
-        for left, right in windows:
+        if len(windows) > 1:
+            min_samples = int(self.settings.min_speech_seconds * sample_rate)
+            prepared: list[tuple[np.ndarray, float, float, np.ndarray, float]] = []
+            for left, right in windows:
+                t_prep = time.perf_counter()
+                seg_wav = self._validate_waveform(wav[left:right], min_samples=min_samples)
+                seg_wav, s_sec, e_sec = self._evidence_window(
+                    seg_wav, left / sample_rate, right / sample_rate
+                )
+                seg_mel = self._extract_mel(seg_wav)
+                prepared.append(
+                    (seg_wav, s_sec, e_sec, seg_mel, (time.perf_counter() - t_prep) * 1000.0)
+                )
+            t_flt = time.perf_counter()
+            nat_probs = self._predict_natural_speech_probs_batch([item[3] for item in prepared])
+            per_win_flt_ms = ((time.perf_counter() - t_flt) * 1000.0) / len(prepared)
+            window_iter = [
+                (seg_wav, s_sec, e_sec, seg_mel, prob, prep_ms + per_win_flt_ms)
+                for (seg_wav, s_sec, e_sec, seg_mel, prep_ms), prob in zip(
+                    prepared, nat_probs, strict=True
+                )
+            ]
+        else:
+            window_iter = [
+                (wav[left:right], left / sample_rate, right / sample_rate, None, None, 0.0)
+                for left, right in windows
+            ]
+
+        for seg_wav, s_sec, e_sec, seg_mel, nat_prob, flt_ms in window_iter:
             seg_result, llm_mode, campp_mode = self._verify_window(
                 driver_id=driver_id,
-                waveform=wav[left:right],
+                waveform=seg_wav,
                 template_vec=template,
                 expected_encoder_id=expected_encoder_id,
-                start_sec=left / sample_rate,
-                end_sec=right / sample_rate,
+                start_sec=s_sec,
+                end_sec=e_sec,
                 create_review_ticket=create_review_ticket,
                 persist_ticket=False,
+                precomputed_mel=seg_mel,
+                precomputed_nat_prob=nat_prob,
+                precomputed_filter_ms=flt_ms,
             )
             if llm_mode is not None:
                 observed_llm_modes.append(llm_mode)

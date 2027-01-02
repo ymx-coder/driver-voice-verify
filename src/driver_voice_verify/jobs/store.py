@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import time
 import uuid
 from contextlib import contextmanager
 from queue import Empty, Full, LifoQueue
@@ -47,16 +48,18 @@ class Jobs:
     @contextmanager
     def connection(self):
         try:
-            db = self.pool.get_nowait()
+            db, last_used = self.pool.get_nowait()
             # A restarted server invalidates an idle session. Reconnect only
             # before the first statement, never inside a transaction.
-            db.ping(reconnect=True)
+            if time.monotonic() - last_used > 2.0:
+                db.ping(reconnect=True)
         except Empty:
             db = pymysql.connect(
                 host=os.environ["JOB_DB_HOST"],
-                user="voice",
+                port=int(os.getenv("JOB_DB_PORT", "3306")),
+                user=os.getenv("JOB_DB_USER", "voice"),
                 password=os.environ["JOB_DB_PASSWORD"],
-                database="voice",
+                database=os.getenv("JOB_DB_NAME", "voice"),
                 cursorclass=DictCursor,
                 connect_timeout=5,
                 read_timeout=30,
@@ -72,7 +75,7 @@ class Jobs:
             raise
         else:
             try:
-                self.pool.put_nowait(db)
+                self.pool.put_nowait((db, time.monotonic()))
             except Full:
                 db.close()
 
@@ -121,9 +124,14 @@ class Jobs:
             c.execute("""SELECT * FROM voice_outbox WHERE due<=NOW(6)
             ORDER BY due,sequence_id LIMIT 32 FOR UPDATE SKIP LOCKED""")
             rows = c.fetchall()
-            for row in rows:
-                publish(row)
-                c.execute("DELETE FROM voice_outbox WHERE sequence_id=%s", (row["sequence_id"],))
+            if rows:
+                for row in rows:
+                    publish(row)
+                placeholders = ",".join(["%s"] * len(rows))
+                c.execute(
+                    f"DELETE FROM voice_outbox WHERE sequence_id IN ({placeholders})",
+                    [row["sequence_id"] for row in rows],
+                )
         return len(rows)
 
     def purge(self):
@@ -166,6 +174,7 @@ class Jobs:
                 return False
             c.execute("SELECT state,attempt,payload FROM voice_jobs WHERE id=%s FOR UPDATE", (job,))
             row = c.fetchone()
+            write_through_payload: bytes | None = None
             if (
                 row
                 and row["state"] not in ("done", "failed")
@@ -183,13 +192,27 @@ class Jobs:
                     db.commit()
                     try:
                         meta, raw = self.cache.open("input:" + job, row["payload"]).split(b"\n", 1)
-                        data = infer(*json.loads(meta), raw)
+                        parsed_meta = json.loads(meta)
+                        data = infer(*parsed_meta, raw)
                         result = self.cache.seal("result:" + job, data)
                     except Exception as err:
                         self.finish(c, job, attempt, None, type(err).__name__[:50])
                     else:
                         self.finish(c, job, attempt, result, None)
+                        write_through_payload = json.dumps(
+                            {
+                                "id": job,
+                                "state": "done",
+                                "attempt": attempt,
+                                "driver": parsed_meta[0],
+                                "revision": parsed_meta[1],
+                                "result": json.loads(data),
+                                "reason": None,
+                            }
+                        ).encode()
             db.commit()
+            if write_through_payload is not None:
+                self.cache.put("result:" + job, write_through_payload, 30)
             c.execute("SELECT RELEASE_LOCK(%s)", (job,))
         return True
 

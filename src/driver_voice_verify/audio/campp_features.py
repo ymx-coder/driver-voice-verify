@@ -2,9 +2,28 @@
 
 from __future__ import annotations
 
+from functools import lru_cache
+
 import numpy as np
 
 from driver_voice_verify.exceptions import AudioValidationError, ModelLoadError
+
+
+@lru_cache(maxsize=4)
+def _fbank_options(sample_rate: int):
+    import kaldi_native_fbank as knf
+
+    opts = knf.FbankOptions()
+    opts.frame_opts.samp_freq = sample_rate
+    opts.frame_opts.frame_length_ms = 25
+    opts.frame_opts.frame_shift_ms = 10
+    opts.frame_opts.snip_edges = False
+    opts.frame_opts.dither = 0.0
+    opts.frame_opts.window_type = "povey"
+    opts.frame_opts.preemph_coeff = 0.97
+    opts.mel_opts.num_bins = 80
+    opts.mel_opts.high_freq = -400.0  # 相对 Nyquist 频率，16 kHz 时等于 7600 Hz
+    return opts
 
 
 def extract_campp_fbank(
@@ -25,25 +44,27 @@ def extract_campp_fbank(
         raise AudioValidationError(
             f"CAM++ 要求一维实数单声道 PCM，收到 shape={raw.shape} dtype={raw.dtype}。"
         )
-    wav64 = raw.astype(np.float64)
-    if sample_rate != 16000 or len(wav64) < 400 or not np.isfinite(wav64).all():
+    if sample_rate != 16000 or len(raw) < 400:
         raise AudioValidationError("CAM++ 要求至少 25 ms、16 kHz 的有效单声道 PCM。")
-    if float(np.max(np.abs(wav64))) > 1.001:
-        raise AudioValidationError("CAM++ 波形幅度超出 [-1, 1] 契约，请先归一化。")
-    wav = wav64.astype(np.float32)
-    opts = knf.FbankOptions()
-    opts.frame_opts.samp_freq = sample_rate
-    opts.frame_opts.frame_length_ms = 25
-    opts.frame_opts.frame_shift_ms = 10
-    opts.frame_opts.snip_edges = False
-    opts.frame_opts.dither = 0.0
-    opts.frame_opts.window_type = "povey"
-    opts.frame_opts.preemph_coeff = 0.97
-    opts.mel_opts.num_bins = 80
-    opts.mel_opts.high_freq = -400.0  # 相对 Nyquist 频率，16 kHz 时等于 7600 Hz
-    stream = knf.OnlineFbank(opts)
+    if raw.dtype == np.float32:
+        if not np.isfinite(raw).all():
+            raise AudioValidationError("CAM++ 要求至少 25 ms、16 kHz 的有效单声道 PCM。")
+        if float(np.max(np.abs(raw))) > 1.001:
+            raise AudioValidationError("CAM++ 波形幅度超出 [-1, 1] 契约，请先归一化。")
+        wav = np.ascontiguousarray(raw)
+    else:
+        wav64 = raw.astype(np.float64)
+        if not np.isfinite(wav64).all():
+            raise AudioValidationError("CAM++ 要求至少 25 ms、16 kHz 的有效单声道 PCM。")
+        if float(np.max(np.abs(wav64))) > 1.001:
+            raise AudioValidationError("CAM++ 波形幅度超出 [-1, 1] 契约，请先归一化。")
+        wav = np.ascontiguousarray(wav64, dtype=np.float32)
+    stream = knf.OnlineFbank(_fbank_options(sample_rate))
     stream.accept_waveform(sample_rate, wav if normalize_samples else wav * 32768.0)
     stream.input_finished()
-    feats = np.stack([stream.get_frame(i) for i in range(stream.num_frames_ready)])
+    n_frames = stream.num_frames_ready
+    feats = np.empty((n_frames, 80), dtype=np.float32)
+    for i in range(n_frames):
+        feats[i] = stream.get_frame(i)
     feats -= feats.mean(axis=0, keepdims=True)
     return feats.T

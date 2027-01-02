@@ -229,12 +229,15 @@ class SileroOnnxVAD(VADAdapter):
             opts = ort.SessionOptions()
             opts.intra_op_num_threads = 1
             opts.inter_op_num_threads = 1
+            opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
             session = ort.InferenceSession(
                 str(onnx_path), sess_options=opts, providers=["CPUExecutionProvider"]
             )
             self._validate_signature(session)
             self._probe(session)
             self._session = session
+            self._tls = threading.local()
+            self._out_names = tuple(o.name for o in session.get_outputs())
             self.mode = "silero_onnx"
         except Exception as exc:
             if strict:
@@ -323,14 +326,79 @@ class SileroOnnxVAD(VADAdapter):
                 raise ValueError("Silero 探活输出 state 形状/数值无效。")
             state = new_state.astype(np.float32)
 
+    def _get_iobinding_pack(self, session: object):
+        """为每个工作线程复用预分配的 ORT IOBinding 双缓冲，避免每 32ms 帧重复建 dict 和拷出 state。"""
+        if not hasattr(session, "io_binding") or not hasattr(session, "run_with_iobinding"):
+            return None
+        tls = getattr(self, "_tls", None)
+        if tls is None:
+            tls = threading.local()
+            self._tls = tls
+        cache = getattr(tls, "iobind", None)
+        sess_key = id(session)
+        if cache is not None and cache[0] == sess_key:
+            return cache[1]
+        import onnxruntime as ort
+
+        out_names = getattr(self, "_out_names", None)
+        if not out_names or len(out_names) != 2:
+            out_names = tuple(o.name for o in session.get_outputs())  # type: ignore[attr-defined]
+        prob_name, state_name = out_names
+        sr_ov = ort.OrtValue.ortvalue_from_numpy(np.array(16000, dtype=np.int64))
+        inp_buf = np.empty((1, 576), dtype=np.float32)
+        st_a = np.zeros((2, 1, 128), dtype=np.float32)
+        st_b = np.zeros((2, 1, 128), dtype=np.float32)
+        out_buf = np.empty((1, 1), dtype=np.float32)
+        inp_ov = ort.OrtValue.ortvalue_from_numpy(inp_buf)
+        st_a_ov = ort.OrtValue.ortvalue_from_numpy(st_a)
+        st_b_ov = ort.OrtValue.ortvalue_from_numpy(st_b)
+        out_ov = ort.OrtValue.ortvalue_from_numpy(out_buf)
+
+        io_a = session.io_binding()  # type: ignore[attr-defined]
+        io_a.bind_ortvalue_input("input", inp_ov)
+        io_a.bind_ortvalue_input("state", st_a_ov)
+        io_a.bind_ortvalue_input("sr", sr_ov)
+        io_a.bind_ortvalue_output(prob_name, out_ov)
+        io_a.bind_ortvalue_output(state_name, st_b_ov)
+
+        io_b = session.io_binding()  # type: ignore[attr-defined]
+        io_b.bind_ortvalue_input("input", inp_ov)
+        io_b.bind_ortvalue_input("state", st_b_ov)
+        io_b.bind_ortvalue_input("sr", sr_ov)
+        io_b.bind_ortvalue_output(prob_name, out_ov)
+        io_b.bind_ortvalue_output(state_name, st_a_ov)
+
+        pack = (inp_buf, st_a, st_b, out_buf, io_a, io_b)
+        tls.iobind = (sess_key, pack)
+        return pack
+
     def _probabilities(self, wav: np.ndarray, session: object | None = None) -> list[float]:
         """每步携带 64 个历史采样点及 512 个新点，末帧补零后再按原长度裁切。"""
         session = session if session is not None else self._session
         assert session is not None
+        padded = np.pad(wav, (64, -wav.size % 512))
+        pack = self._get_iobinding_pack(session)
+        if pack is not None:
+            inp_buf, st_a, st_b, out_buf, io_a, io_b = pack
+            st_a.fill(0.0)
+            st_b.fill(0.0)
+            probabilities: list[float] = []
+            use_a = True
+            for i in range(0, wav.size, 512):
+                inp_buf[0] = padded[i : i + 576]
+                session.run_with_iobinding(io_a if use_a else io_b)  # type: ignore[attr-defined]
+                use_a = not use_a
+                prob = float(out_buf[0, 0])
+                if not 0.0 <= prob <= 1.0:
+                    raise ValueError("Silero 输出无效语音概率。")
+                probabilities.append(prob)
+            final_state = st_a if use_a else st_b
+            if not np.isfinite(final_state).all():
+                raise ValueError("Silero 输出 state 形状/数值无效。")
+            return probabilities
         state = np.zeros((2, 1, 128), dtype=np.float32)
         sr = np.array(16000, dtype=np.int64)
-        padded = np.pad(wav, (64, -wav.size % 512))
-        probabilities: list[float] = []
+        probabilities = []
         for i in range(0, wav.size, 512):
             inputs = {"input": padded[None, i : i + 576], "state": state, "sr": sr}
             out, state = session.run(None, inputs)  # type: ignore[attr-defined]
