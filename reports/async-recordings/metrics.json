@@ -1,0 +1,550 @@
+{
+  "unit": "100 x 3s recordings per timed run; 4 warmups per group",
+  "runs": {
+    "base": [
+      {
+        "n": 100,
+        "seconds": 6.7432,
+        "recordings_per_second": 14.83,
+        "model_path_median_ms": 116.775,
+        "model_path_p95_ms": 128.2,
+        "segments_past_filter": 103,
+        "decision_checksum": "1ad6f9d978ba1ab2bab240be487b6614e4b2ae6ee86db4cf68a1b1871e7580eb"
+      },
+      {
+        "n": 100,
+        "seconds": 6.7436,
+        "recordings_per_second": 14.829,
+        "model_path_median_ms": 116.36,
+        "model_path_p95_ms": 133.57,
+        "segments_past_filter": 103,
+        "decision_checksum": "1ad6f9d978ba1ab2bab240be487b6614e4b2ae6ee86db4cf68a1b1871e7580eb"
+      }
+    ],
+    "scale12t1": [
+      {
+        "n": 100,
+        "seconds": 2.7708,
+        "recordings_per_second": 36.091,
+        "model_path_median_ms": 135.175,
+        "model_path_p95_ms": 159.79,
+        "segments_past_filter": 103,
+        "decision_checksum": "1ad6f9d978ba1ab2bab240be487b6614e4b2ae6ee86db4cf68a1b1871e7580eb"
+      },
+      {
+        "n": 100,
+        "seconds": 3.1379,
+        "recordings_per_second": 31.869,
+        "model_path_median_ms": 116.55000000000001,
+        "model_path_p95_ms": 139.68,
+        "segments_past_filter": 103,
+        "decision_checksum": "1ad6f9d978ba1ab2bab240be487b6614e4b2ae6ee86db4cf68a1b1871e7580eb"
+      },
+      {
+        "n": 100,
+        "seconds": 3.0041,
+        "recordings_per_second": 33.288,
+        "model_path_median_ms": 136.36,
+        "model_path_p95_ms": 192.87,
+        "segments_past_filter": 103,
+        "decision_checksum": "1ad6f9d978ba1ab2bab240be487b6614e4b2ae6ee86db4cf68a1b1871e7580eb"
+      }
+    ],
+    "scale16t1": [
+      {
+        "n": 100,
+        "seconds": 2.6495,
+        "recordings_per_second": 37.743,
+        "model_path_median_ms": 129.05,
+        "model_path_p95_ms": 160.73,
+        "segments_past_filter": 103,
+        "decision_checksum": "1ad6f9d978ba1ab2bab240be487b6614e4b2ae6ee86db4cf68a1b1871e7580eb"
+      },
+      {
+        "n": 100,
+        "seconds": 3.1014,
+        "recordings_per_second": 32.244,
+        "model_path_median_ms": 117.175,
+        "model_path_p95_ms": 157.7,
+        "segments_past_filter": 103,
+        "decision_checksum": "1ad6f9d978ba1ab2bab240be487b6614e4b2ae6ee86db4cf68a1b1871e7580eb"
+      },
+      {
+        "n": 100,
+        "seconds": 3.1109,
+        "recordings_per_second": 32.145,
+        "model_path_median_ms": 125.11500000000001,
+        "model_path_p95_ms": 146.92,
+        "segments_past_filter": 103,
+        "decision_checksum": "1ad6f9d978ba1ab2bab240be487b6614e4b2ae6ee86db4cf68a1b1871e7580eb"
+      }
+    ],
+    "scale8t1": [
+      {
+        "n": 100,
+        "seconds": 2.6284,
+        "recordings_per_second": 38.046,
+        "model_path_median_ms": 124.99000000000001,
+        "model_path_p95_ms": 142.38,
+        "segments_past_filter": 103,
+        "decision_checksum": "1ad6f9d978ba1ab2bab240be487b6614e4b2ae6ee86db4cf68a1b1871e7580eb"
+      },
+      {
+        "n": 100,
+        "seconds": 3.1231,
+        "recordings_per_second": 32.019,
+        "model_path_median_ms": 113.34,
+        "model_path_p95_ms": 131.58,
+        "segments_past_filter": 103,
+        "decision_checksum": "1ad6f9d978ba1ab2bab240be487b6614e4b2ae6ee86db4cf68a1b1871e7580eb"
+      },
+      {
+        "n": 100,
+        "seconds": 3.0122,
+        "recordings_per_second": 33.198,
+        "model_path_median_ms": 115.32,
+        "model_path_p95_ms": 130.55,
+        "segments_past_filter": 103,
+        "decision_checksum": "1ad6f9d978ba1ab2bab240be487b6614e4b2ae6ee86db4cf68a1b1871e7580eb"
+      }
+    ],
+    "t1": [
+      {
+        "n": 100,
+        "seconds": 6.193,
+        "recordings_per_second": 16.147,
+        "model_path_median_ms": 106.875,
+        "model_path_p95_ms": 122.25,
+        "segments_past_filter": 103,
+        "decision_checksum": "1ad6f9d978ba1ab2bab240be487b6614e4b2ae6ee86db4cf68a1b1871e7580eb"
+      },
+      {
+        "n": 100,
+        "seconds": 6.3426,
+        "recordings_per_second": 15.766,
+        "model_path_median_ms": 109.96,
+        "model_path_p95_ms": 124.98,
+        "segments_past_filter": 103,
+        "decision_checksum": "1ad6f9d978ba1ab2bab240be487b6614e4b2ae6ee86db4cf68a1b1871e7580eb"
+      }
+    ],
+    "t2": [
+      {
+        "n": 100,
+        "seconds": 5.1855,
+        "recordings_per_second": 19.284,
+        "model_path_median_ms": 82.775,
+        "model_path_p95_ms": 101.58,
+        "segments_past_filter": 103,
+        "decision_checksum": "1ad6f9d978ba1ab2bab240be487b6614e4b2ae6ee86db4cf68a1b1871e7580eb"
+      },
+      {
+        "n": 100,
+        "seconds": 5.089,
+        "recordings_per_second": 19.65,
+        "model_path_median_ms": 82.38499999999999,
+        "model_path_p95_ms": 95.8,
+        "segments_past_filter": 103,
+        "decision_checksum": "1ad6f9d978ba1ab2bab240be487b6614e4b2ae6ee86db4cf68a1b1871e7580eb"
+      }
+    ],
+    "t4": [
+      {
+        "n": 100,
+        "seconds": 5.0808,
+        "recordings_per_second": 19.682,
+        "model_path_median_ms": 80.38499999999999,
+        "model_path_p95_ms": 92.37,
+        "segments_past_filter": 103,
+        "decision_checksum": "1ad6f9d978ba1ab2bab240be487b6614e4b2ae6ee86db4cf68a1b1871e7580eb"
+      },
+      {
+        "n": 100,
+        "seconds": 5.3183,
+        "recordings_per_second": 18.803,
+        "model_path_median_ms": 83.09,
+        "model_path_p95_ms": 102.65,
+        "segments_past_filter": 103,
+        "decision_checksum": "1ad6f9d978ba1ab2bab240be487b6614e4b2ae6ee86db4cf68a1b1871e7580eb"
+      }
+    ],
+    "t6": [
+      {
+        "n": 100,
+        "seconds": 5.1773,
+        "recordings_per_second": 19.315,
+        "model_path_median_ms": 81.435,
+        "model_path_p95_ms": 93.61,
+        "segments_past_filter": 103,
+        "decision_checksum": "1ad6f9d978ba1ab2bab240be487b6614e4b2ae6ee86db4cf68a1b1871e7580eb"
+      },
+      {
+        "n": 100,
+        "seconds": 5.3244,
+        "recordings_per_second": 18.781,
+        "model_path_median_ms": 83.435,
+        "model_path_p95_ms": 101.49,
+        "segments_past_filter": 103,
+        "decision_checksum": "1ad6f9d978ba1ab2bab240be487b6614e4b2ae6ee86db4cf68a1b1871e7580eb"
+      }
+    ],
+    "worker1": [
+      {
+        "n": 100,
+        "seconds": 9.9209,
+        "recordings_per_second": 10.08,
+        "model_path_median_ms": 82.41999999999999,
+        "model_path_p95_ms": 96.61,
+        "segments_past_filter": 103,
+        "decision_checksum": "1ad6f9d978ba1ab2bab240be487b6614e4b2ae6ee86db4cf68a1b1871e7580eb"
+      },
+      {
+        "n": 100,
+        "seconds": 9.9506,
+        "recordings_per_second": 10.05,
+        "model_path_median_ms": 82.53999999999999,
+        "model_path_p95_ms": 95.88,
+        "segments_past_filter": 103,
+        "decision_checksum": "1ad6f9d978ba1ab2bab240be487b6614e4b2ae6ee86db4cf68a1b1871e7580eb"
+      },
+      {
+        "n": 100,
+        "seconds": 9.937,
+        "recordings_per_second": 10.063,
+        "model_path_median_ms": 83.075,
+        "model_path_p95_ms": 94.95,
+        "segments_past_filter": 103,
+        "decision_checksum": "1ad6f9d978ba1ab2bab240be487b6614e4b2ae6ee86db4cf68a1b1871e7580eb"
+      }
+    ],
+    "worker12": [
+      {
+        "n": 100,
+        "seconds": 2.9308,
+        "recordings_per_second": 34.121,
+        "model_path_median_ms": 126.96000000000001,
+        "model_path_p95_ms": 163.65,
+        "segments_past_filter": 103,
+        "decision_checksum": "1ad6f9d978ba1ab2bab240be487b6614e4b2ae6ee86db4cf68a1b1871e7580eb"
+      },
+      {
+        "n": 100,
+        "seconds": 3.6377,
+        "recordings_per_second": 27.49,
+        "model_path_median_ms": 126.755,
+        "model_path_p95_ms": 150.46,
+        "segments_past_filter": 103,
+        "decision_checksum": "1ad6f9d978ba1ab2bab240be487b6614e4b2ae6ee86db4cf68a1b1871e7580eb"
+      },
+      {
+        "n": 100,
+        "seconds": 3.7333,
+        "recordings_per_second": 26.786,
+        "model_path_median_ms": 125.71000000000001,
+        "model_path_p95_ms": 150.51,
+        "segments_past_filter": 103,
+        "decision_checksum": "1ad6f9d978ba1ab2bab240be487b6614e4b2ae6ee86db4cf68a1b1871e7580eb"
+      }
+    ],
+    "worker16": [
+      {
+        "n": 100,
+        "seconds": 3.6591,
+        "recordings_per_second": 27.329,
+        "model_path_median_ms": 134.92000000000002,
+        "model_path_p95_ms": 192.71,
+        "segments_past_filter": 103,
+        "decision_checksum": "1ad6f9d978ba1ab2bab240be487b6614e4b2ae6ee86db4cf68a1b1871e7580eb"
+      },
+      {
+        "n": 100,
+        "seconds": 3.7443,
+        "recordings_per_second": 26.707,
+        "model_path_median_ms": 133.67000000000002,
+        "model_path_p95_ms": 182.8,
+        "segments_past_filter": 103,
+        "decision_checksum": "1ad6f9d978ba1ab2bab240be487b6614e4b2ae6ee86db4cf68a1b1871e7580eb"
+      },
+      {
+        "n": 100,
+        "seconds": 3.4184,
+        "recordings_per_second": 29.253,
+        "model_path_median_ms": 124.47,
+        "model_path_p95_ms": 159.8,
+        "segments_past_filter": 103,
+        "decision_checksum": "1ad6f9d978ba1ab2bab240be487b6614e4b2ae6ee86db4cf68a1b1871e7580eb"
+      }
+    ],
+    "worker2": [
+      {
+        "n": 100,
+        "seconds": 5.1472,
+        "recordings_per_second": 19.428,
+        "model_path_median_ms": 84.605,
+        "model_path_p95_ms": 93.53,
+        "segments_past_filter": 103,
+        "decision_checksum": "1ad6f9d978ba1ab2bab240be487b6614e4b2ae6ee86db4cf68a1b1871e7580eb"
+      },
+      {
+        "n": 100,
+        "seconds": 5.2744,
+        "recordings_per_second": 18.959,
+        "model_path_median_ms": 84.32499999999999,
+        "model_path_p95_ms": 106.04,
+        "segments_past_filter": 103,
+        "decision_checksum": "1ad6f9d978ba1ab2bab240be487b6614e4b2ae6ee86db4cf68a1b1871e7580eb"
+      },
+      {
+        "n": 100,
+        "seconds": 5.225,
+        "recordings_per_second": 19.139,
+        "model_path_median_ms": 85.535,
+        "model_path_p95_ms": 99.48,
+        "segments_past_filter": 103,
+        "decision_checksum": "1ad6f9d978ba1ab2bab240be487b6614e4b2ae6ee86db4cf68a1b1871e7580eb"
+      }
+    ],
+    "worker4": [
+      {
+        "n": 100,
+        "seconds": 3.915,
+        "recordings_per_second": 25.543,
+        "model_path_median_ms": 103.51,
+        "model_path_p95_ms": 131.99,
+        "segments_past_filter": 103,
+        "decision_checksum": "1ad6f9d978ba1ab2bab240be487b6614e4b2ae6ee86db4cf68a1b1871e7580eb"
+      },
+      {
+        "n": 100,
+        "seconds": 3.7296,
+        "recordings_per_second": 26.813,
+        "model_path_median_ms": 97.64500000000001,
+        "model_path_p95_ms": 118.44,
+        "segments_past_filter": 103,
+        "decision_checksum": "1ad6f9d978ba1ab2bab240be487b6614e4b2ae6ee86db4cf68a1b1871e7580eb"
+      },
+      {
+        "n": 100,
+        "seconds": 3.5858,
+        "recordings_per_second": 27.888,
+        "model_path_median_ms": 96.84,
+        "model_path_p95_ms": 109.54,
+        "segments_past_filter": 103,
+        "decision_checksum": "1ad6f9d978ba1ab2bab240be487b6614e4b2ae6ee86db4cf68a1b1871e7580eb"
+      }
+    ],
+    "worker8": [
+      {
+        "n": 100,
+        "seconds": 2.9347,
+        "recordings_per_second": 34.075,
+        "model_path_median_ms": 116.68,
+        "model_path_p95_ms": 140.16,
+        "segments_past_filter": 103,
+        "decision_checksum": "1ad6f9d978ba1ab2bab240be487b6614e4b2ae6ee86db4cf68a1b1871e7580eb"
+      },
+      {
+        "n": 100,
+        "seconds": 3.2803,
+        "recordings_per_second": 30.485,
+        "model_path_median_ms": 115.025,
+        "model_path_p95_ms": 139.45,
+        "segments_past_filter": 103,
+        "decision_checksum": "1ad6f9d978ba1ab2bab240be487b6614e4b2ae6ee86db4cf68a1b1871e7580eb"
+      },
+      {
+        "n": 100,
+        "seconds": 5.0159,
+        "recordings_per_second": 19.937,
+        "model_path_median_ms": 119.475,
+        "model_path_p95_ms": 139.5,
+        "segments_past_filter": 103,
+        "decision_checksum": "1ad6f9d978ba1ab2bab240be487b6614e4b2ae6ee86db4cf68a1b1871e7580eb"
+      }
+    ]
+  },
+  "probe_no_spin": [
+    {
+      "threads": 1,
+      "mode": "original",
+      "cold": 81.61571700020431,
+      "medians": {
+        "decode_audio_bytes": 11.145,
+        "_template": 1.502,
+        "detect_speech": 19.597,
+        "_extract_mel": 1.16,
+        "predict_natural_speech_prob": 7.176,
+        "extract_waveform_with_meta": 70.518,
+        "verify_recording_bytes": 112.348
+      }
+    },
+    {
+      "threads": 1,
+      "mode": "layout",
+      "cold": 1.548127000205568,
+      "medians": {
+        "decode_audio_bytes": 11.051,
+        "_template": 1.489,
+        "detect_speech": 19.758,
+        "_extract_mel": 1.167,
+        "predict_natural_speech_prob": 6.347,
+        "extract_waveform_with_meta": 68.568,
+        "verify_recording_bytes": 109.434
+      }
+    },
+    {
+      "threads": 1,
+      "mode": "fused",
+      "cold": 1.665413999944576,
+      "medians": {
+        "decode_audio_bytes": 10.699,
+        "_template": 1.482,
+        "detect_speech": 20.513,
+        "_extract_mel": 1.186,
+        "predict_natural_speech_prob": 6.06,
+        "extract_waveform_with_meta": 71.187,
+        "verify_recording_bytes": 111.989
+      }
+    },
+    {
+      "threads": 2,
+      "mode": "original",
+      "cold": 67.74634700013848,
+      "medians": {
+        "decode_audio_bytes": 11.247,
+        "_template": 1.547,
+        "detect_speech": 21.593,
+        "_extract_mel": 1.183,
+        "predict_natural_speech_prob": 7.752,
+        "extract_waveform_with_meta": 58.662,
+        "verify_recording_bytes": 103.175
+      }
+    },
+    {
+      "threads": 4,
+      "mode": "original",
+      "cold": 67.81112800035771,
+      "medians": {
+        "decode_audio_bytes": 10.978,
+        "_template": 1.571,
+        "detect_speech": 22.002,
+        "_extract_mel": 1.241,
+        "predict_natural_speech_prob": 7.752,
+        "extract_waveform_with_meta": 57.403,
+        "verify_recording_bytes": 103.054
+      }
+    }
+  ],
+  "probe_default": [
+    {
+      "threads": 2,
+      "mode": "original",
+      "cold": 84.21395699951972,
+      "medians": {
+        "decode_audio_bytes": 11.227,
+        "_template": 1.447,
+        "detect_speech": 19.385,
+        "_extract_mel": 1.165,
+        "predict_natural_speech_prob": 7.131,
+        "extract_waveform_with_meta": 47.664,
+        "verify_recording_bytes": 88.539
+      }
+    },
+    {
+      "threads": 4,
+      "mode": "original",
+      "cold": 73.00441699953808,
+      "medians": {
+        "decode_audio_bytes": 12.092,
+        "_template": 1.602,
+        "detect_speech": 23.232,
+        "_extract_mel": 1.23,
+        "predict_natural_speech_prob": 8.841,
+        "extract_waveform_with_meta": 40.305,
+        "verify_recording_bytes": 87.649
+      }
+    },
+    {
+      "threads": 6,
+      "mode": "original",
+      "cold": 68.72700799976883,
+      "medians": {
+        "decode_audio_bytes": 11.442,
+        "_template": 1.586,
+        "detect_speech": 22.991,
+        "_extract_mel": 1.251,
+        "predict_natural_speech_prob": 7.987,
+        "extract_waveform_with_meta": 35.057,
+        "verify_recording_bytes": 82.188
+      }
+    },
+    {
+      "threads": 8,
+      "mode": "original",
+      "cold": 71.25164900025993,
+      "medians": {
+        "decode_audio_bytes": 12.517,
+        "_template": 1.585,
+        "detect_speech": 23.369,
+        "_extract_mel": 1.206,
+        "predict_natural_speech_prob": 8.595,
+        "extract_waveform_with_meta": 35.551,
+        "verify_recording_bytes": 85.805
+      }
+    }
+  ],
+  "final_profile": [
+    {
+      "threads": 1,
+      "first_template_ms": 80.91764300115756,
+      "medians": {
+        "decode_audio_bytes": 0.106,
+        "_template": 1.619,
+        "detect_speech": 20.509,
+        "_extract_mel": 1.195,
+        "predict_natural_speech_prob": 7.47,
+        "extract_waveform_with_meta": 71.267,
+        "verify_recording_bytes": 103.158
+      }
+    },
+    {
+      "threads": 2,
+      "first_template_ms": 71.30783799948404,
+      "medians": {
+        "decode_audio_bytes": 0.106,
+        "_template": 1.602,
+        "detect_speech": 21.407,
+        "_extract_mel": 1.204,
+        "predict_natural_speech_prob": 7.645,
+        "extract_waveform_with_meta": 49.126,
+        "verify_recording_bytes": 82.148
+      }
+    },
+    {
+      "threads": 4,
+      "first_template_ms": 69.77030100097181,
+      "medians": {
+        "decode_audio_bytes": 0.112,
+        "_template": 1.603,
+        "detect_speech": 21.32,
+        "_extract_mel": 1.172,
+        "predict_natural_speech_prob": 7.506,
+        "extract_waveform_with_meta": 36.012,
+        "verify_recording_bytes": 69.233
+      }
+    },
+    {
+      "threads": 6,
+      "first_template_ms": 68.44003500009421,
+      "medians": {
+        "decode_audio_bytes": 0.121,
+        "_template": 1.741,
+        "detect_speech": 24.431,
+        "_extract_mel": 1.334,
+        "predict_natural_speech_prob": 8.478,
+        "extract_waveform_with_meta": 37.486,
+        "verify_recording_bytes": 74.035
+      }
+    }
+  ]
+}

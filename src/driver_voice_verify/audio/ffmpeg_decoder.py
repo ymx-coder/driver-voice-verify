@@ -505,6 +505,24 @@ def decode_audio_with_ffmpeg(
     return waveform
 
 
+def _canonical_pcm16(raw: bytes, rate: int, max_seconds: float) -> np.ndarray | None:
+    """Skip container probing only for a complete, single-chunk PCM WAV at the target rate."""
+    import struct
+
+    length = len(raw) - 44
+    if length <= 0 or length % 2 or length > max_seconds * rate * 2 or rate != 16000:
+        return None
+    header = struct.pack(
+        "<4sI8sIHHIIHH4sI", b"RIFF", length + 36, b"WAVEfmt ", 16, 1, 1, rate,
+        rate * 2, 2, 16, b"data", length,
+    )
+    if raw[:44] != header:
+        return None
+    samples = np.frombuffer(raw, dtype="<i2", offset=44).astype(np.float32)
+    samples *= 1.0 / 32768
+    return samples
+
+
 def decode_audio_bytes(
     raw_bytes: bytes,
     *,
@@ -544,6 +562,10 @@ def decode_audio_bytes(
         raise AudioValidationError(f"不支持的音频后缀: {suffix}")
 
     if backend == "pyav":
+        if suffix == ".wav":
+            pcm = _canonical_pcm16(raw_bytes, sample_rate, max_duration_seconds)
+            if pcm is not None:
+                return pcm
         try:
             return _decode_with_pyav_source(
                 io.BytesIO(raw_bytes),

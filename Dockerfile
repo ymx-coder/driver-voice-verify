@@ -38,7 +38,7 @@ RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
 
 COPY requirements.txt pyproject.toml ./
 RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
-    python -m pip install -r requirements.txt || python -m pip install -r requirements.txt
+    python -m pip install av==19.1.0 -r requirements.txt || python -m pip install av==19.1.0 -r requirements.txt
 
 COPY src ./src
 COPY scripts ./scripts

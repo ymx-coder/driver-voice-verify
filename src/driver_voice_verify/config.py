@@ -174,6 +174,7 @@ class Settings(BaseSettings):
     filter_threshold: float = Field(default=0.50, ge=0.05, le=0.95)
 
     campp_mode: Literal["auto", "onnx", "endpoint", "local_mock"] = Field(default="auto")
+    campp_threads: int = Field(default=1, ge=1)
     campp_onnx_path: str = Field(default="")
     campp_local_checkpoint_path: Path = Field(
         default=PROJECT_ROOT / "checkpoints" / "campp_local_192.pt"

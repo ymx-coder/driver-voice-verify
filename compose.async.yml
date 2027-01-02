@@ -1,0 +1,73 @@
+# Standalone single-host integration stack. Keep service ports private.
+x-service: &service
+  build: .
+  image: ${VOICE_IMAGE:-driver-voice:async}
+  environment:
+    API_AUTH_TOKEN: ${API_AUTH_TOKEN:?Set a service token}
+    REVIEWER_API_TOKEN: ${REVIEWER_API_TOKEN:?Set a different reviewer token}
+    TEMPLATE_ENCRYPTION_KEY: ${TEMPLATE_ENCRYPTION_KEY:?Set the template key}
+    JOB_DATA_KEY: ${JOB_DATA_KEY:?Set a separate 32-byte hex key}
+    JOB_DB_PASSWORD: ${JOB_DB_PASSWORD:?Set a database password}
+    JOB_BROKER_PASSWORD: ${JOB_BROKER_PASSWORD:?Set a broker password}
+    JOB_REDIS_HOST: cache
+    JOB_DB_HOST: db
+    JOB_BROKER_HOST: broker
+    VAD_MODE: onnx
+    SILERO_VAD_ONNX_PATH: /models/silero_vad.onnx
+    CAMPP_MODE: onnx
+    CAMPP_THREADS: ${CAMPP_THREADS:-2}
+    CAMPP_ONNX_PATH: /models/campp.onnx
+    THRESHOLD_MODE: calibrated
+    CALIBRATION_THRESHOLDS_PATH: /app/checkpoints/calibration_thresholds.json
+    STORE_DB_PATH: /app/data/voice.sqlite3
+    AUDIO_DECODER_BACKEND: pyav
+    PYTHONPATH: /app/src
+  volumes:
+    - ${VOICE_MODEL_DIR:?Set VOICE_MODEL_DIR}:/models:ro
+    - templates:/app/data
+  depends_on:
+    db: {condition: service_healthy}
+  restart: on-failure
+  healthcheck: {disable: true}
+services:
+  api:
+    <<: *service
+    ports: ["127.0.0.1:${VOICE_PORT:-8090}:8090"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8090/readyz')"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+  relay:
+    <<: *service
+    command: ["python", "-m", "driver_voice_verify.jobs.runner", "relay"]
+  worker:
+    <<: *service
+    command: ["python", "-m", "driver_voice_verify.jobs.runner", "worker"]
+  db:
+    image: ${MYSQL_IMAGE:-mysql:8.4}
+    environment:
+      MYSQL_DATABASE: voice
+      MYSQL_USER: voice
+      MYSQL_PASSWORD: ${JOB_DB_PASSWORD}
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+    volumes: [db_data:/var/lib/mysql]
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_PASSWORD mysql -uvoice -h127.0.0.1 voice -e 'SELECT 1'"]
+      interval: 5s
+      timeout: 4s
+      retries: 35
+  broker:
+    image: ${RABBIT_IMAGE:-rabbitmq:4}
+    hostname: broker
+    environment:
+      RABBITMQ_DEFAULT_USER: voice
+      RABBITMQ_DEFAULT_PASS: ${JOB_BROKER_PASSWORD}
+    volumes: [broker_data:/var/lib/rabbitmq]
+  cache:
+    image: ${REDIS_IMAGE:-redis:7.2-alpine}
+    command: ["redis-server","--save","","--appendonly","no"]
+volumes:
+  db_data:
+  broker_data:
+  templates:

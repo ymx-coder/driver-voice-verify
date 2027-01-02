@@ -557,7 +557,8 @@ class OnnxCAMPlusPlusAdapter(CAMPlusPlusAdapter):
     """预训练 3D-Speaker CAM++。只在显式提供备用模型时允许初始化降级。"""
 
     def __init__(
-        self, onnx_path: Path, fallback: LocalCAMPlusPlusMockAdapter | None = None
+        self, onnx_path: Path, fallback: LocalCAMPlusPlusMockAdapter | None = None,
+        *, intra_threads: int = 1,
     ) -> None:
         self._fallback = fallback
         self._session = None
@@ -572,7 +573,7 @@ class OnnxCAMPlusPlusAdapter(CAMPlusPlusAdapter):
             # 先哈希（含 external data）再建 session，ID 对应实际加载的权重字节。
             model_id = _model_id(onnx_path)
             opts = ort.SessionOptions()
-            opts.intra_op_num_threads = 1
+            opts.intra_op_num_threads = intra_threads
             opts.inter_op_num_threads = 1
             session = ort.InferenceSession(
                 str(onnx_path), sess_options=opts, providers=["CPUExecutionProvider"]
@@ -771,7 +772,9 @@ def create_campp_adapter(settings: Settings) -> CAMPlusPlusAdapter:
     """auto 仅在未配置外部模型时选择本地编码器。指定模型后，失败即报告错误。"""
     mode = settings.campp_mode
     if mode == "onnx" or (mode == "auto" and settings.campp_onnx_path.strip()):
-        return OnnxCAMPlusPlusAdapter(Path(settings.campp_onnx_path))
+        return OnnxCAMPlusPlusAdapter(
+            Path(settings.campp_onnx_path), intra_threads=settings.campp_threads
+        )
     if mode == "endpoint" or (mode == "auto" and settings.campp_endpoint_url.strip()):
         if not settings.campp_endpoint_url.strip():
             raise ModelLoadError("endpoint 模式需要 CAMPP_ENDPOINT_URL。")

@@ -4,7 +4,25 @@
 
 [快速开始](#快速开始) | [接口示例与数据准备](docs/integration.md) | [评测与结果](#评测与结果) | [常见问题](#faq)
 
+## 异步核验服务
+
+需要先受理、稍后查结果时，用[异步核验接口](docs/async-verification.md)。FastAPI将任务和待发布事件写入同一MySQL事务。RabbitMQ按任务编号分发，Worker提交结果后确认消息。Redis缓存加密模板与已完成结果。原有同步接口、工单复核和SQLite模板库继续可用。
+
+```text
+上传录音 -> 任务与Outbox一起提交 -> 返回202
+                    |
+                    v
+            消息发布确认 -> RabbitMQ -> Worker逐段核验
+                                         |
+                 查询结果 <- MySQL <-----+-- 完成后ACK
+                                         +-- 失败重试或转入死信队列
+```
+
+单机Docker、双Worker、8个并发客户端，每轮100段3秒录音。标准PCM直接读取和调整CAM++线程数后，端到端吞吐中位数从14.83升至19.14段/秒。[37轮实测与恢复记录](reports/async-recordings/README.md)列出每轮结果、不同进程数的吞吐、重试和重复投递检查。旧音频报告中的单段耗时只覆盖解码至判定。
+
 ## 背景与约束
+
+[东莞市应急管理局公开材料第5页](https://dgsafety.dg.gov.cn/attachment/0/377/377626/4474628.pdf#page=5)记录了滴滴结合人脸、声纹、行为和乘客反馈核对实际驾驶员身份的做法。本项目取其中的录音辅助复核场景。平台实际采用的模型、阈值和中间件未公开核实。[Zalando的异步事件发布实践](https://engineering.zalando.com/posts/2022/02/transactional-outbox-with-aws-lambda-and-dynamodb.html)说明了如何处理业务写入与消息发布之间的故障窗口。这里选用MySQL和RabbitMQ实现这一流程。
 
 乘客反馈“来接我的人和平台照片不一样”。上游系统发来行程号、登记司机编号和一段经授权的车内录音。录音里有导航播报、乘客问路、司机应答。整段提取一个声纹，复核员很难知道结果对应谁说的哪句话。
 
@@ -241,6 +259,7 @@ driver-voice-verify/
 |   |-- audio/         解码、时间区间和声学特征
 |   |-- adapters/      语音检测、声纹模型与复核辅助模块
 |   |-- models/        播报过滤器和说话人编码器定义
+|   |-- jobs/          异步任务、事件发布、消费和加密缓存
 |   |-- verification/  逐段核验、模板存储、行程状态与校准
 |   |-- data/          语料导入、分组和数据集构造
 |   +-- evaluation/    片段、整段录音和耗时评测
@@ -350,6 +369,8 @@ $case | Select-Object trip_id, state, signal, version
 代码采用[MIT许可证](LICENSE)。第三方模型、语料和依赖各自适用发布方条款。采购报价、硬件容量和每单处理成本为[待补充]。
 
 ## 更新记录
+
+- 2027-01-02，新增可选的[异步服务](compose.async.yml)、事务Outbox、模板版本核对、加密结果缓存和故障恢复检查。记录[实测吞吐与并发条件](reports/async-recordings/README.md)。
 
 以下按提交和本地复测范围记录，便于选择对应的模型和报告。
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import hmac
+import os
 import re
 import time
 import uuid
@@ -169,6 +170,16 @@ def create_app(
         ):
             raise ValueError("模板库加密状态与 TEMPLATE_ENCRYPTION_KEY 配置不一致。")
         reviews = await to_thread.run_sync(TripReviews, pipe.store.db_path)
+        if os.getenv("JOB_DB_HOST"):
+            from driver_voice_verify.jobs.store import Jobs
+
+            if (
+                not secret_value(cfg.api_auth_token)
+                or not pipe.store.encryption_enabled
+                or os.environ["JOB_DATA_KEY"] == secret_value(cfg.template_encryption_key)
+            ):
+                raise ValueError("Async verification requires authenticated calls and encrypted templates")
+            app_instance.state.jobs = await to_thread.run_sync(Jobs)
         app_instance.state.ready = True
         logger.info(
             "声纹核验服务启动 | filter_loaded=%s | vad=%s | campp=%s | review_llm=%s",
@@ -481,6 +492,38 @@ def create_app(
         if not deleted:
             raise HTTPException(status_code=404, detail=f"司机声纹模板不存在: {driver_id}")
         return {"driver_id": driver_id, "deleted": True}
+
+    if os.getenv("JOB_DB_HOST"):
+        from driver_voice_verify.jobs.store import Conflict
+
+        @app.post("/api/v1/verify/jobs", status_code=202, dependencies=[AuthDep])
+        async def submit_job(
+            driver_id: Annotated[str, Form(pattern=DRIVER_ID_PATTERN)],
+            file: Annotated[UploadFile, File(...)],
+            idempotency_key: Annotated[str, Header(min_length=1, max_length=128, pattern=r"^[!-~]+$")],
+            overlap_intervals: Annotated[str, Form(max_length=16384)] = "[]",
+        ) -> dict[str, str]:
+            spans = [span.model_dump() for span in parse_overlaps(overlap_intervals)]
+            audio = await read_audio(file, max_bytes)
+            if not audio:
+                raise HTTPException(422, "录音为空")
+            try:
+                job = await to_thread.run_sync(
+                    app.state.jobs.submit, pipe.store, driver_id, idempotency_key, audio, spans,
+                    limiter=db_limiter,
+                )
+            except Conflict as exc:
+                raise HTTPException(409, "幂等键已用于其他录音或模板") from exc
+            except LookupError as exc:
+                raise HTTPException(404, "请先注册司机模板") from exc
+            return {"id": job, "url": f"/api/v1/verify/jobs/{job}"}
+
+        @app.get("/api/v1/verify/jobs/{job}", dependencies=[AuthDep])
+        async def read_job(job: Annotated[str, FastAPIPath(pattern=r"^[a-f0-9]{32}$")]) -> dict:
+            try:
+                return await to_thread.run_sync(app.state.jobs.read, pipe.store, job, limiter=db_limiter)
+            except LookupError as exc:
+                raise HTTPException(404, "任务不存在或模板已变更") from exc
 
     @app.post(
         "/api/v1/verify/recording",
