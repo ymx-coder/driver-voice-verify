@@ -211,6 +211,15 @@ class Settings(BaseSettings):
     api_host: str = Field(default="0.0.0.0")
     api_port: int = Field(default=8090, ge=1, le=65535)
 
+    @model_validator(mode="before")
+    @classmethod
+    def _blank_filter_threshold_is_unset(cls, data: object) -> object:
+        # Compose supplies an empty string when FILTER_THRESHOLD is omitted.
+        # Removing only this field preserves the training-summary default.
+        if isinstance(data, dict) and data.get("filter_threshold") == "":
+            data = {key: value for key, value in data.items() if key != "filter_threshold"}
+        return data
+
     @field_validator("log_level", mode="before")
     @classmethod
     def _validate_log_level(cls, value: object) -> object:

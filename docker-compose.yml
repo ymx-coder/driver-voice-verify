@@ -22,7 +22,7 @@ services:
       STORE_DB_PATH: ${STORE_DB_PATH:-/app/data/voice_pretrained.sqlite3}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       FILTER_THRESHOLD: ${FILTER_THRESHOLD:-}
-      REVIEW_LLM_URL: ${REVIEW_LLM_URL:-}
+      REVIEW_LLM_BASE_URL: ${REVIEW_LLM_BASE_URL:-${REVIEW_LLM_URL:-}}
       CAMPP_ENDPOINT_URL: ${CAMPP_ENDPOINT_URL:-}
     volumes:
       - type: bind

@@ -54,6 +54,7 @@ jobs:
           tests/test_async_api_and_security.py
           tests/test_data_split_no_leakage.py
           tests/test_trip_review.py
+          tests/test_ordinary_maintenance.py
       - name: Verify frozen 120-trip ledger and canonical EER metrics
         run: |
           python checks/verify_mixed_trips.py
@@ -139,4 +140,9 @@ jobs:
           "redis>=6.4,<7"
           "cryptography>=44"
       - name: Run real MySQL, Redis, and RabbitMQ integration tests
-        run: python -m pytest -v -p no:cacheprovider tests/test_async_middleware_integration.py
+        env:
+          RUN_ORDINARY_WORKER_INTEGRATION: "1"
+        run: >-
+          python -m pytest -v -p no:cacheprovider
+          tests/test_ordinary_middleware_lifecycle.py
+          tests/test_async_middleware_integration.py

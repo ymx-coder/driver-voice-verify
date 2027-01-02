@@ -74,6 +74,24 @@ docker @dc exec -T broker rabbitmqctl -q list_queues name consumers messages_rea
 
 健康检查反映API和模型初始化情况。还要看voice.verify的消费者数量及数据库中的待发送事件。默认镜像为MySQL 8.4、Redis 7.2和RabbitMQ 4。本次[本机实测](../reports/async-recordings/README.md)使用已有镜像，具体版本见报告。可用MYSQL_IMAGE、REDIS_IMAGE和RABBIT_IMAGE覆盖镜像标签。多进程共享单机模板卷，不支持将SQLite文件挂到多台主机并发写入。
 
+### Relay and worker lifecycle
+
+Relay serializes batches with a schema-scoped session lock, but commits the
+read transaction before waiting for broker confirmation. Confirmed batches
+are deleted in a separate short transaction; a crash before deletion can
+repeat delivery. Worker job locks are also schema-scoped.
+
+When upgrading from a release using the old named-lock format, stop the old
+relay and all old workers before starting the updated ones. Keep the database,
+outbox and queue intact; the updated processes continue durable pending jobs.
+
+`JOB_WORKER_TIMEOUT_SECONDS` (default 300 in Compose) limits one task in a
+dedicated worker process, including the database task lifecycle. If the
+deadline expires, the process exits without acknowledging the delivery. The
+Compose restart policy restarts the process, and the existing worker-lost
+recovery records a failed attempt. Configure the limit above expected normal
+processing time. This is not a cancellation API for an individual model call.
+
 ## API示例
 
 注册和核验都使用业务令牌。示例中 enrollment.wav 和 trip.wav 分别是授权注册样本与待核录音。请求中可增加 overlap_intervals 表单字段标记多人重叠区间，格式与同步接口相同。

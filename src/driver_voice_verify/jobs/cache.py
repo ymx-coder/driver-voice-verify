@@ -13,7 +13,10 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 class SealedCache:
     def __init__(self):
-        self.cipher = AESGCM(bytes.fromhex(os.environ["JOB_DATA_KEY"]))
+        raw_key = os.getenv("JOB_DATA_KEY")
+        if not raw_key:
+            raise ValueError("JOB_DATA_KEY must be configured for async verification")
+        self.cipher = AESGCM(bytes.fromhex(raw_key))
         self.client = redis.Redis(
             host=os.getenv("JOB_REDIS_HOST", "cache"),
             port=int(os.getenv("JOB_REDIS_PORT", "6379")),

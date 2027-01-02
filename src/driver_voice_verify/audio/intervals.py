@@ -88,12 +88,11 @@ def _split(start: int, end: int, minimum: int, maximum: int) -> Iterator[tuple[i
         return
     parts = math.ceil(size / maximum)
     if size // parts < minimum:
-        # 等分跌破下限：尾段用贴齐末尾的完整窗口覆盖（可少量重叠），不丢尾部证据。
+        # No exact non-overlapping partition satisfies both bounds. Keep
+        # complete windows and discard the remainder shorter than minimum.
         full = size // maximum
         for index in range(full):
             yield start + index * maximum, start + (index + 1) * maximum
-        if size % maximum:
-            yield end - maximum, end
         return
     for index in range(parts):
         yield start + size * index // parts, start + size * (index + 1) // parts

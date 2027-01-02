@@ -6,7 +6,7 @@
 
 ## 异步核验服务（MySQL + Redis + RabbitMQ 真实现）
 
-需要先受理、稍后查结果时，使用[异步核验接口](docs/async-verification.md)与独立部署编排 [compose.async.yml](compose.async.yml)。FastAPI 将任务和 Outbox 事件写入同一 MySQL InnoDB 事务（[store.py](src/driver_voice_verify/jobs/store.py)）；Outbox Relay 通过 `FOR UPDATE SKIP LOCKED` 与 RabbitMQ 发布确认分发任务（[runner.py](src/driver_voice_verify/jobs/runner.py)）；Worker 持有 MySQL 会话锁执行核验，提交结果并写通 Redis AES-GCM 加密缓存（[cache.py](src/driver_voice_verify/jobs/cache.py)）后再手动 ACK，重试 3 次耗尽转入死信队列 `voice.verify.dead`。真实 MySQL + Redis + RabbitMQ 集成测试已接入 [GitHub Actions CI](.github/workflows/ordinary-smoke.yml)（[test_async_middleware_integration.py](tests/test_async_middleware_integration.py)）。原有同步接口、工单复核和 SQLite 模板库继续可用。
+需要先受理、稍后查结果时，使用[异步核验接口](docs/async-verification.md)与独立部署编排 [compose.async.yml](compose.async.yml)。FastAPI 将任务和 Outbox 事件写入同一 MySQL InnoDB 事务（[store.py](src/driver_voice_verify/jobs/store.py)）；Outbox Relay 通过 `GET_LOCK` 与 RabbitMQ 发布确认分发任务（[runner.py](src/driver_voice_verify/jobs/runner.py)）；Worker 持有 MySQL 会话锁执行核验，提交结果并写通 Redis AES-GCM 加密缓存（[cache.py](src/driver_voice_verify/jobs/cache.py)）后再手动 ACK，重试 3 次耗尽转入死信队列 `voice.verify.dead`。真实 MySQL + Redis + RabbitMQ 集成测试已接入 [GitHub Actions CI](.github/workflows/ordinary-smoke.yml)（[test_async_middleware_integration.py](tests/test_async_middleware_integration.py)）。原有同步接口、工单复核和 SQLite 模板库继续可用。
 
 ```text
 上传录音 -> 任务与Outbox一起提交 -> 返回202

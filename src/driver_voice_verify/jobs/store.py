@@ -37,9 +37,31 @@ class Conflict(Exception):
     """Idempotency key reused for different input."""
 
 
+class InvalidJobRecord(Exception):
+    """Stored job metadata does not satisfy the internal record contract."""
+
+
+def _decode_record(data: bytes):
+    try:
+        meta, raw = data.split(b"\n", 1)
+        parsed = json.loads(meta)
+    except (ValueError, TypeError) as exc:
+        raise InvalidJobRecord from exc
+    if (
+        not isinstance(parsed, list)
+        or len(parsed) != 3
+        or not isinstance(parsed[0], str)
+        or not isinstance(parsed[1], str)
+        or not isinstance(parsed[2], list)
+    ):
+        raise InvalidJobRecord
+    return parsed, raw
+
+
 class Jobs:
     def __init__(self):
         self.cache = SealedCache()
+        self.database = os.getenv("JOB_DB_NAME", "voice")
         self.pool = LifoQueue(maxsize=8)
         with self.tx() as c:
             for stmt in DDL:
@@ -59,7 +81,7 @@ class Jobs:
                 port=int(os.getenv("JOB_DB_PORT", "3306")),
                 user=os.getenv("JOB_DB_USER", "voice"),
                 password=os.environ["JOB_DB_PASSWORD"],
-                database=os.getenv("JOB_DB_NAME", "voice"),
+                database=self.database,
                 cursorclass=DictCursor,
                 connect_timeout=5,
                 read_timeout=30,
@@ -117,21 +139,37 @@ class Jobs:
             (job, attempt, dead, delay),
         )
 
+    def _named_lock(self, scope: str) -> str:
+        # MySQL named locks are server-wide, not schema-local.
+        return hashlib.sha256(f"{self.database}:voice:{scope}".encode()).hexdigest()
+
     def relay(self, publish):
-        # Confirm before deleting. A crash between the two can yield a
-        # duplicate delivery; the worker uses both job id and attempt.
-        with self.tx() as c:
-            c.execute("""SELECT * FROM voice_outbox WHERE due<=NOW(6)
-            ORDER BY due,sequence_id LIMIT 32 FOR UPDATE SKIP LOCKED""")
-            rows = c.fetchall()
-            if rows:
+        # A session lock serializes relay batches, but no InnoDB transaction
+        # remains open during a broker call. Confirm before deleting; a crash
+        # before deletion may repeat a delivery, never lose it.
+        name = self._named_lock("outbox")
+        with self.connection() as db, db.cursor() as c:
+            c.execute("SELECT GET_LOCK(%s,0) AS acquired", (name,))
+            if c.fetchone()["acquired"] != 1:
+                db.rollback()
+                return 0
+            try:
+                c.execute("""SELECT * FROM voice_outbox WHERE due<=NOW(6)
+                ORDER BY due,sequence_id LIMIT 32""")
+                rows = c.fetchall()
+                db.commit()
                 for row in rows:
                     publish(row)
-                placeholders = ",".join(["%s"] * len(rows))
-                c.execute(
-                    f"DELETE FROM voice_outbox WHERE sequence_id IN ({placeholders})",
-                    [row["sequence_id"] for row in rows],
-                )
+                if rows:
+                    placeholders = ",".join(["%s"] * len(rows))
+                    c.execute(
+                        f"DELETE FROM voice_outbox WHERE sequence_id IN ({placeholders})",
+                        [row["sequence_id"] for row in rows],
+                    )
+                    db.commit()
+            finally:
+                c.execute("SELECT RELEASE_LOCK(%s)", (name,))
+                db.rollback()
         return len(rows)
 
     def purge(self):
@@ -168,7 +206,8 @@ class Jobs:
         # A session lock has no lease to expire during long inference. It
         # vanishes on disconnect. No InnoDB row lock spans model execution.
         with self.connection() as db, db.cursor() as c:
-            c.execute("SELECT GET_LOCK(%s,0) AS acquired", (job,))
+            lock_name = self._named_lock("job:" + job)
+            c.execute("SELECT GET_LOCK(%s,0) AS acquired", (lock_name,))
             if c.fetchone()["acquired"] != 1:
                 db.rollback()
                 return False
@@ -191,8 +230,7 @@ class Jobs:
                     )
                     db.commit()
                     try:
-                        meta, raw = self.cache.open("input:" + job, row["payload"]).split(b"\n", 1)
-                        parsed_meta = json.loads(meta)
+                        parsed_meta, raw = _decode_record(self.cache.open("input:" + job, row["payload"]))
                         data = infer(*parsed_meta, raw)
                         result = self.cache.seal("result:" + job, data)
                     except Exception as err:
@@ -213,7 +251,7 @@ class Jobs:
             db.commit()
             if write_through_payload is not None:
                 self.cache.put("result:" + job, write_through_payload, 30)
-            c.execute("SELECT RELEASE_LOCK(%s)", (job,))
+            c.execute("SELECT RELEASE_LOCK(%s)", (lock_name,))
         return True
 
     def finish(self, c, job, attempt, result, reason):
@@ -223,6 +261,7 @@ class Jobs:
             "StaleTemplate",
             "AudioValidationError",
             "InvalidTag",
+            "InvalidJobRecord",
         }:
             state = "retry"
             self.enqueue(c, job, attempt + 1, delay=2 ** (attempt - 1))

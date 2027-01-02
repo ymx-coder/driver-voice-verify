@@ -72,6 +72,35 @@ def _sanitize_request_id(raw: str | None) -> str:
 
 
 @dataclass
+class _TripLockEntry:
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    users: int = 0
+
+
+class _TripLocks:
+    """Hold an entry until both the owner and all queued users are finished."""
+
+    def __init__(self) -> None:
+        self.entries: dict[str, _TripLockEntry] = {}
+
+    @asynccontextmanager
+    async def hold(self, key: str) -> AsyncIterator[None]:
+        entry = self.entries.get(key)
+        if entry is None:
+            entry = self.entries[key] = _TripLockEntry()
+        # No await between lookup and reference counting: this pool belongs to
+        # a single application event loop.
+        entry.users += 1
+        try:
+            async with entry.lock:
+                yield
+        finally:
+            entry.users -= 1
+            if entry.users == 0:
+                del self.entries[key]
+
+
+@dataclass
 class VerifyTelemetry:
     requests_total: int = 0
     not_ready_total: int = 0
@@ -149,7 +178,7 @@ def create_app(
     limiter: CapacityLimiter
     db_limiter: CapacityLimiter
     inflight = 0
-    trip_locks: dict[str, asyncio.Lock] = {}
+    trip_locks = _TripLocks()
     spans = TypeAdapter(list[SpeechInterval])
     telemetry = VerifyTelemetry()
 
@@ -173,10 +202,13 @@ def create_app(
         if os.getenv("JOB_DB_HOST"):
             from driver_voice_verify.jobs.store import Jobs
 
+            job_data_key = os.getenv("JOB_DATA_KEY")
+            if not job_data_key:
+                raise ValueError("JOB_DATA_KEY must be configured for async verification")
             if (
                 not secret_value(cfg.api_auth_token)
                 or not pipe.store.encryption_enabled
-                or os.environ["JOB_DATA_KEY"] == secret_value(cfg.template_encryption_key)
+                or job_data_key == secret_value(cfg.template_encryption_key)
             ):
                 raise ValueError("Async verification requires authenticated calls and encrypted templates")
             app_instance.state.jobs = await to_thread.run_sync(Jobs)
@@ -291,10 +323,11 @@ def create_app(
     ReviewerDep = Depends(reviewer)
 
     _static_index = Path(__file__).resolve().parent / "static" / "index.html"
+    static_html = _static_index.read_text(encoding="utf-8")
 
     @app.get("/", response_class=HTMLResponse, tags=["ui"])
     async def reviewer_console() -> HTMLResponse:
-        return HTMLResponse(_static_index.read_text(encoding="utf-8"))
+        return HTMLResponse(static_html)
 
     @app.get("/healthz", tags=["ops"])
     async def healthz() -> dict[str, str]:
@@ -367,8 +400,7 @@ def create_app(
         overlap_intervals: Annotated[str, Form(max_length=16384)] = "[]",
     ) -> dict:
         """上游已标记的争议行程。只处理授权片段，一次建单，不按每个说话人重复派单。"""
-        lock = trip_locks.setdefault(trip_id, asyncio.Lock())
-        async with lock:
+        async with trip_locks.hold(trip_id):
             return await _open_trip_review_locked(
                 trip_id=trip_id, driver_id=driver_id, trigger=trigger,
                 risk_ref=risk_ref, audio_ref=audio_ref, file=file,
