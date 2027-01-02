@@ -6,6 +6,7 @@ import json
 import logging
 import math
 import os
+import sys
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -138,6 +139,8 @@ def worker(conn, ch, jobs, infer, *, timeout):
                 # delivery. The supervisor restarts it; MySQL's session lock
                 # is released and the existing lost-worker recovery handles it.
                 logging.error("Model worker task exceeded %.1f seconds; restarting worker", timeout)
+                sys.stdout.flush()
+                sys.stderr.flush()
                 os._exit(1)
             if future.result():
                 ch.basic_ack(envelope.delivery_tag)
