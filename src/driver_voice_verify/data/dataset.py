@@ -20,6 +20,8 @@ def _validate_features_labels(
     feats = np.asarray(features)
     if feats.ndim < 2:
         raise ValueError(f"features 至少应为二维数组（样本数, ...），实际 ndim={feats.ndim}。")
+    if any(dimension == 0 for dimension in feats.shape[1:]):
+        raise ValueError("features cannot contain an empty feature dimension")
     if not np.issubdtype(feats.dtype, np.number) or np.issubdtype(
         feats.dtype, np.complexfloating
     ):
@@ -66,6 +68,10 @@ class _AugmentMixin:
     _epoch: int = 0
 
     def set_epoch(self, epoch: int) -> None:
+        if isinstance(epoch, (bool, np.bool_)) or not isinstance(epoch, (int, np.integer)):
+            raise TypeError("epoch must be an integer")
+        if epoch < 0:
+            raise ValueError("epoch must be non-negative")
         self._epoch = int(epoch)
 
     def _generator_for(self, index: int) -> torch.Generator:

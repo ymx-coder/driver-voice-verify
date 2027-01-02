@@ -16,6 +16,7 @@ x-service: &service
     SILERO_VAD_ONNX_PATH: /models/silero_vad.onnx
     CAMPP_MODE: onnx
     CAMPP_THREADS: ${CAMPP_THREADS:-2}
+    JOB_WORKER_TIMEOUT_SECONDS: ${JOB_WORKER_TIMEOUT_SECONDS:-300}
     CAMPP_ONNX_PATH: /models/campp.onnx
     THRESHOLD_MODE: calibrated
     CALIBRATION_THRESHOLDS_PATH: /app/checkpoints/calibration_thresholds.json

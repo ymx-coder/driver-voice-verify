@@ -1,11 +1,12 @@
 """Run one outbox relay or one model worker per process."""
 
+import argparse
 import copy
 import json
 import logging
+import math
 import os
 import re
-import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
@@ -94,7 +95,24 @@ def model(jobs):
     return infer
 
 
-def worker(conn, ch, jobs, infer):
+def _worker_timeout() -> float:
+    seconds = float(os.getenv("JOB_WORKER_TIMEOUT_SECONDS", "300"))
+    if not math.isfinite(seconds) or seconds <= 0:
+        raise ValueError("JOB_WORKER_TIMEOUT_SECONDS must be a positive finite number")
+    return seconds
+
+
+def _await_inference(conn, future, *, timeout, clock=time.monotonic):
+    deadline = clock() + timeout
+    while not future.done():
+        seconds = deadline - clock()
+        if seconds <= 0:
+            return False
+        conn.process_data_events(time_limit=min(1, seconds))
+    return True
+
+
+def worker(conn, ch, jobs, infer, *, timeout):
     ch.basic_qos(prefetch_count=1)
     with ThreadPoolExecutor(max_workers=1) as pool:
         for envelope, _, body in ch.consume(QUEUE):
@@ -114,8 +132,13 @@ def worker(conn, ch, jobs, infer):
             # Pika's connection remains owned by this thread, including ACK.
             # Process heartbeats while CPU inference runs on the other thread.
             future.add_done_callback(lambda _: conn.add_callback_threadsafe(lambda: None))
-            while not future.done():
-                conn.process_data_events(time_limit=1)
+            if not _await_inference(conn, future, timeout=timeout):
+                # Python cannot interrupt a running native-model thread.
+                # Exit the dedicated worker process without acknowledging this
+                # delivery. The supervisor restarts it; MySQL's session lock
+                # is released and the existing lost-worker recovery handles it.
+                logging.error("Model worker task exceeded %.1f seconds; restarting worker", timeout)
+                os._exit(1)
             if future.result():
                 ch.basic_ack(envelope.delivery_tag)
             else:
@@ -123,9 +146,12 @@ def worker(conn, ch, jobs, infer):
                 ch.basic_nack(envelope.delivery_tag, requeue=True)
 
 
-def main():
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", choices=("relay", "worker"))
+    mode = parser.parse_args(argv).mode
+    timeout = _worker_timeout() if mode == "worker" else None
     jobs = Jobs()
-    mode = sys.argv[1]
     infer = model(jobs) if mode == "worker" else None
     while True:
         try:
@@ -134,7 +160,7 @@ def main():
                 if mode == "relay":
                     relay(conn, ch, jobs)
                 else:
-                    worker(conn, ch, jobs, infer)
+                    worker(conn, ch, jobs, infer, timeout=timeout)
         except Exception as exc:
             logging.warning("Reopening %s after %s", mode, type(exc).__name__)
             time.sleep(1)

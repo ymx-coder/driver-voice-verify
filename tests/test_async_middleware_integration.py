@@ -2,7 +2,7 @@
 
 当环境变量 JOB_DB_HOST / JOB_REDIS_HOST / JOB_BROKER_HOST 均就绪时执行真实中间件验证：
 - 同一 MySQL 事务原子写入 voice_jobs + voice_outbox、16 并发幂等提交与 409 冲突
-- Outbox FOR UPDATE SKIP LOCKED 投递、RabbitMQ 发布确认、发布后回滚重复投递幂等
+- Outbox GET_LOCK 投递、RabbitMQ 发布确认、发布后回滚重复投递幂等
 - Worker 会话锁互斥、认领后进程异常 worker_lost 重试、结果加密落库与原音频清空
 - 持续失败 3 次转入死信队列 voice.verify.dead
 - Redis AES-GCM 加密缓存读写、篡改拒绝、注销重注册后旧任务 404 与模板缓存失效
