@@ -168,8 +168,11 @@ class Jobs:
                     )
                     db.commit()
             finally:
-                c.execute("SELECT RELEASE_LOCK(%s)", (name,))
-                db.rollback()
+                try:
+                    c.execute("SELECT RELEASE_LOCK(%s)", (name,))
+                    db.rollback()
+                except Exception:
+                    pass
         return len(rows)
 
     def purge(self):
