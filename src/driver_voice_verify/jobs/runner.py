@@ -6,8 +6,8 @@ import json
 import logging
 import math
 import os
-import sys
 import re
+import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
